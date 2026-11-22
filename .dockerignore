@@ -1,0 +1,5 @@
+web/node_modules
+web/.svelte-kit
+internal/ui/dist
+config.local.json
+.git

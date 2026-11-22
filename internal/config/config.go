@@ -1,0 +1,137 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"regexp"
+	"time"
+)
+
+type Cluster struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	APIKey   string `json:"api_key"`
+	Env      string `json:"env"`
+	ReadOnly bool   `json:"read_only"`
+	// Nodes are the URLs of each node of a multi-node cluster, for the per-node
+	// view and the statistics. Empty means the cluster has one node: URL.
+	Nodes []string `json:"nodes"`
+}
+
+// NodeURLs returns the URL of every node of the cluster.
+func (c Cluster) NodeURLs() []string {
+	if len(c.Nodes) == 0 {
+		return []string{c.URL}
+	}
+	return c.Nodes
+}
+
+type Config struct {
+	Listen        string    `json:"listen"`
+	SessionSecret string    `json:"session_secret"`
+	SessionTTL    Duration  `json:"session_ttl"`
+	Clusters      []Cluster `json:"clusters"`
+	// DataDir holds the statistics Galley collects. Empty disables them.
+	DataDir string `json:"data_dir"`
+	// StatsRetentionDays is how long statistics are kept.
+	StatsRetentionDays int `json:"stats_retention_days"`
+}
+
+const defaultRetentionDays = 90
+
+// Duration reads a Go duration string such as "12h" from JSON.
+type Duration struct{ time.Duration }
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return fmt.Errorf("invalid duration %q", s)
+	}
+	d.Duration = v
+	return nil
+}
+
+var (
+	idPattern  = regexp.MustCompile(`^[a-z0-9-]+$`)
+	envPattern = regexp.MustCompile(`\$\{([A-Z0-9_]+)\}`)
+	envs       = map[string]bool{"dev": true, "staging": true, "prod": true}
+)
+
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	expanded := envPattern.ReplaceAllStringFunc(string(raw), func(m string) string {
+		name := envPattern.FindStringSubmatch(m)[1]
+		v, ok := os.LookupEnv(name)
+		if !ok {
+			missing = append(missing, name)
+		}
+		return v
+	})
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("missing environment variables: %v", missing)
+	}
+
+	cfg := defaults()
+	if err := json.Unmarshal([]byte(expanded), cfg); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return cfg, cfg.validate()
+}
+
+func defaults() *Config {
+	return &Config{Listen: "127.0.0.1:8120", SessionTTL: Duration{12 * time.Hour}, StatsRetentionDays: defaultRetentionDays}
+}
+
+func (c *Config) validate() error {
+	if len(c.Clusters) == 0 {
+		return errors.New("at least one cluster is required")
+	}
+	if len(c.SessionSecret) < 32 {
+		return errors.New("session_secret must be at least 32 characters")
+	}
+	if c.SessionTTL.Duration < time.Minute {
+		return errors.New("session_ttl must be at least 1m")
+	}
+	if c.StatsRetentionDays < 1 {
+		return errors.New("stats_retention_days must be at least 1")
+	}
+	seen := map[string]bool{}
+	for _, cl := range c.Clusters {
+		if !idPattern.MatchString(cl.ID) || seen[cl.ID] {
+			return fmt.Errorf("cluster id %q must be unique and match %s", cl.ID, idPattern)
+		}
+		seen[cl.ID] = true
+		if !validURL(cl.URL) {
+			return fmt.Errorf("cluster %s: invalid url %q", cl.ID, cl.URL)
+		}
+		for _, n := range cl.Nodes {
+			if !validURL(n) {
+				return fmt.Errorf("cluster %s: invalid node url %q", cl.ID, n)
+			}
+		}
+		if cl.APIKey == "" {
+			return fmt.Errorf("cluster %s: api_key is required", cl.ID)
+		}
+		if !envs[cl.Env] {
+			return fmt.Errorf("cluster %s: env must be dev, staging or prod", cl.ID)
+		}
+	}
+	return nil
+}
+
+func validURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}

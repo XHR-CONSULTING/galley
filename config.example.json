@@ -1,0 +1,9 @@
+{
+  "listen": "127.0.0.1:8120",
+  "session_secret": "${GALLEY_SESSION_SECRET}",
+  "session_ttl": "12h",
+  "clusters": [
+    { "id": "local", "name": "Local", "env": "dev", "url": "http://localhost:8108", "api_key": "${TYPESENSE_LOCAL_KEY}" },
+    { "id": "prod", "name": "Production", "env": "prod", "url": "https://typesense.example.com", "api_key": "${TYPESENSE_PROD_KEY}", "read_only": true }
+  ]
+}

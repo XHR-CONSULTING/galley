@@ -1,0 +1,5 @@
+/galley
+/config.local.json
+/internal/ui/dist/
+.DS_Store
+/.claude/
