@@ -9,21 +9,29 @@ package stats
 
 import "strings"
 
-// Operations, in the order the UI shows them.
+// Operations, in the order the UI shows them. The keys are stored on disk:
+// renaming one hides the data already collected under it.
 const (
-	OpSearch     = "search"     // documents/search, multi_search
-	OpImport     = "import"     // documents/import
-	OpWrite      = "write"      // single document create, update, delete
-	OpDelete     = "delete"     // delete by filter
-	OpGet        = "get"        // single document read
-	OpExport     = "export"     // documents/export
-	OpCollection = "collection" // collections and their schema
-	OpConfig     = "config"     // aliases, synonyms, curations, presets, stopwords, analytics, keys...
-	OpMonitoring = "monitoring" // health, debug, metrics, stats: mostly Galley and probes
-	OpOther      = "other"
+	OpSearch         = "search"           // documents/search (before the split, multi_search too)
+	OpMultiSearch    = "multi_search"     // multi_search: one request, however many searches it holds
+	OpImport         = "import"           // documents/import
+	OpAdd            = "add"              // POST documents: create, upsert or update one document
+	OpUpdate         = "update"           // PATCH documents/<id>: partial update of one document
+	OpUpdateByFilter = "update_by_filter" // PATCH documents?filter_by=
+	OpDeleteDoc      = "delete_doc"       // DELETE documents/<id>
+	OpDelete         = "delete"           // DELETE documents?filter_by=
+	OpGet            = "get"              // single document read
+	OpExport         = "export"           // documents/export
+	OpCollection     = "collection"       // collections and their schema
+	OpConfig         = "config"           // aliases, synonyms, curations, presets, stopwords, analytics, keys...
+	OpMonitoring     = "monitoring"       // health, debug, metrics, stats: mostly Galley and probes
+	OpOther          = "other"
+	// OpWrite is no longer collected: add, update and delete_doc replaced it.
+	// It stays to read the statistics stored before.
+	OpWrite = "write"
 )
 
-var Ops = []string{OpSearch, OpImport, OpWrite, OpDelete, OpGet, OpExport, OpCollection, OpConfig, OpMonitoring, OpOther}
+var Ops = []string{OpSearch, OpMultiSearch, OpImport, OpAdd, OpUpdate, OpUpdateByFilter, OpDeleteDoc, OpDelete, OpGet, OpExport, OpCollection, OpConfig, OpMonitoring, OpOther, OpWrite}
 
 // classify maps an endpoint of /stats.json ("GET /collections/products/documents/search")
 // to its operation and, for collection endpoints, the collection name.
@@ -39,7 +47,7 @@ func classify(endpoint string) (op, collection string) {
 	case "health", "debug", "metrics.json", "stats.json", "status":
 		return OpMonitoring, ""
 	case "multi_search":
-		return OpSearch, ""
+		return OpMultiSearch, ""
 	case "collections":
 	default:
 		return OpConfig, ""
@@ -59,8 +67,10 @@ func classify(endpoint string) (op, collection string) {
 			return OpExport, collection
 		case "DELETE":
 			return OpDelete, collection
+		case "PATCH":
+			return OpUpdateByFilter, collection
 		default:
-			return OpWrite, collection
+			return OpAdd, collection
 		}
 	}
 	switch seg[3] {
@@ -71,8 +81,11 @@ func classify(endpoint string) (op, collection string) {
 	case "export":
 		return OpExport, collection
 	}
-	if method == "GET" {
+	switch method {
+	case "GET":
 		return OpGet, collection
+	case "DELETE":
+		return OpDeleteDoc, collection
 	}
-	return OpWrite, collection
+	return OpUpdate, collection
 }
