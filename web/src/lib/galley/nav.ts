@@ -10,6 +10,7 @@ import Bookmark from '@lucide/svelte/icons/bookmark';
 import KeyRound from '@lucide/svelte/icons/key-round';
 import ChartLine from '@lucide/svelte/icons/chart-line';
 import ChartColumn from '@lucide/svelte/icons/chart-column';
+import Activity from '@lucide/svelte/icons/activity';
 
 export type NavItem = {
 	/** Path segment under /c/<cluster>, '' for the overview. */
@@ -47,16 +48,18 @@ const ADMIN: NavGroup = {
 	label: 'Administration',
 	items: [
 		{ segment: 'statistics', label: 'Statistics', icon: ChartColumn, key: 't' },
+		{ segment: 'search-proxy', label: 'Search proxy', icon: Activity, key: 'r' },
 		{ segment: 'access', label: 'Access', icon: KeyRound, key: 'k' }
 	]
 };
 
-/** The navigation of a cluster; Statistics only for keys that may read them, Access for keys that may list keys. */
-export function navGroups(canManageKeys: boolean, canReadStats = true): NavGroup[] {
-	const admin = {
-		...ADMIN,
-		items: ADMIN.items.filter((i) => (i.segment === 'statistics' ? canReadStats : i.segment === 'access' ? canManageKeys : true))
-	};
+/**
+ * The navigation of a cluster; Statistics only for keys that may read them, Search proxy too and only when Galley
+ * reads one, Access for keys that may list keys.
+ */
+export function navGroups(canManageKeys: boolean, canReadStats = true, hasSearchProxy = false): NavGroup[] {
+	const shown: Record<string, boolean> = { statistics: canReadStats, 'search-proxy': canReadStats && hasSearchProxy, access: canManageKeys };
+	const admin = { ...ADMIN, items: ADMIN.items.filter((i) => shown[i.segment] ?? true) };
 	return admin.items.length ? [WORKSPACE, RELEVANCE, admin] : [WORKSPACE, RELEVANCE];
 }
 

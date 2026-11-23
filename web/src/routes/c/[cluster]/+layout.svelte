@@ -32,7 +32,7 @@
 	const clusterId = $derived(page.params.cluster ?? '');
 	const current = $derived(clusters.get(clusterId));
 	const base = $derived(`/c/${clusterId}`);
-	const groups = $derived(navGroups(clusters.can(clusterId, 'keys:list'), clusters.can(clusterId, 'stats.json:list')));
+	const groups = $derived(navGroups(clusters.can(clusterId, 'keys:list'), clusters.can(clusterId, 'stats.json:list'), clusters.get(clusterId)?.search_proxy));
 	const identity = $derived(clusters.session?.identity);
 	const role = $derived(current?.role ? (clusters.session?.roles.find((r) => r.id === current.role)?.label ?? current.role) : 'Custom');
 	const env = $derived(envStyles[current?.env ?? 'dev'] ?? envStyles.dev);
@@ -91,7 +91,8 @@
 
 	function isActive(segment: string): boolean {
 		const href = segment ? `${base}/${segment}` : base;
-		return segment ? page.url.pathname.startsWith(href) : page.url.pathname === href;
+		// The page or one below it: /search must not match /search-proxy.
+		return segment ? page.url.pathname === href || page.url.pathname.startsWith(`${href}/`) : page.url.pathname === href;
 	}
 
 	async function logout() {

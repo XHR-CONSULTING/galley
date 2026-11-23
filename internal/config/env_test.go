@@ -17,20 +17,21 @@ const secret = "0123456789abcdef0123456789abcdef"
 
 func TestFromEnv(t *testing.T) {
 	cfg, err := FromEnv(lookupFrom(map[string]string{
-		"GALLEY_LISTEN":                    "0.0.0.0:9000",
-		"GALLEY_SESSION_SECRET":            secret,
-		"GALLEY_SESSION_TTL":               "2h",
-		"GALLEY_CLUSTERS":                  "local, prod-eu",
-		"GALLEY_CLUSTER_LOCAL_URL":         "http://typesense:8108",
-		"GALLEY_CLUSTER_LOCAL_API_KEY":     "local-key",
-		"GALLEY_CLUSTER_PROD_EU_URL":       "https://ts.example.com",
-		"GALLEY_CLUSTER_PROD_EU_API_KEY":   "prod-key",
-		"GALLEY_CLUSTER_PROD_EU_NAME":      "Production EU",
-		"GALLEY_CLUSTER_PROD_EU_ENV":       "prod",
-		"GALLEY_CLUSTER_PROD_EU_READ_ONLY": "true",
-		"GALLEY_CLUSTER_PROD_EU_NODES":     "http://ts-0:8108, http://ts-1:8108",
-		"GALLEY_DATA_DIR":                  "/data",
-		"GALLEY_STATS_RETENTION_DAYS":      "30",
+		"GALLEY_LISTEN":                       "0.0.0.0:9000",
+		"GALLEY_SESSION_SECRET":               secret,
+		"GALLEY_SESSION_TTL":                  "2h",
+		"GALLEY_CLUSTERS":                     "local, prod-eu",
+		"GALLEY_CLUSTER_LOCAL_URL":            "http://typesense:8108",
+		"GALLEY_CLUSTER_LOCAL_API_KEY":        "local-key",
+		"GALLEY_CLUSTER_PROD_EU_URL":          "https://ts.example.com",
+		"GALLEY_CLUSTER_PROD_EU_API_KEY":      "prod-key",
+		"GALLEY_CLUSTER_PROD_EU_NAME":         "Production EU",
+		"GALLEY_CLUSTER_PROD_EU_ENV":          "prod",
+		"GALLEY_CLUSTER_PROD_EU_READ_ONLY":    "true",
+		"GALLEY_CLUSTER_PROD_EU_NODES":        "http://ts-0:8108, http://ts-1:8108",
+		"GALLEY_CLUSTER_PROD_EU_SEARCH_PROXY": "http://search-proxy-metrics:9090/metrics",
+		"GALLEY_DATA_DIR":                     "/data",
+		"GALLEY_STATS_RETENTION_DAYS":         "30",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +55,9 @@ func TestFromEnv(t *testing.T) {
 	}
 	if got := prod.NodeURLs(); len(got) != 2 || got[1] != "http://ts-1:8108" {
 		t.Errorf("prod nodes: %v", got)
+	}
+	if prod.SearchProxy != "http://search-proxy-metrics:9090/metrics" || local.SearchProxy != "" {
+		t.Errorf("search proxy: %q, %q", prod.SearchProxy, local.SearchProxy)
 	}
 	if got := local.NodeURLs(); len(got) != 1 || got[0] != "http://typesense:8108" {
 		t.Errorf("local nodes default to the url: %v", got)
@@ -94,6 +98,7 @@ func TestFromEnvErrors(t *testing.T) {
 		"bad read_only": {map[string]string{"GALLEY_CLUSTER_LOCAL_READ_ONLY": "maybe"}, "READ_ONLY"},
 		"bad env":       {map[string]string{"GALLEY_CLUSTER_LOCAL_ENV": "qa"}, "env must be"},
 		"bad node":      {map[string]string{"GALLEY_CLUSTER_LOCAL_NODES": "ts-0:8108"}, "invalid node url"},
+		"bad proxy":     {map[string]string{"GALLEY_CLUSTER_LOCAL_SEARCH_PROXY": "search-proxy:9090"}, "invalid search_proxy url"},
 		"bad retention": {map[string]string{"GALLEY_STATS_RETENTION_DAYS": "0"}, "stats_retention_days"},
 	}
 	for name, tc := range cases {
