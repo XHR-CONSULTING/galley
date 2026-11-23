@@ -164,6 +164,7 @@ Everything is set with environment variables. `<ID>` is the cluster id in upper 
 | `GALLEY_SESSION_TTL` | | `12h` | how long a sign-in lasts (Go duration: `30m`, `8h`…) |
 | `GALLEY_DATA_DIR` | | `/data` in the image | where statistics are stored; empty turns them off |
 | `GALLEY_STATS_RETENTION_DAYS` | | `90` | how many days of statistics are kept |
+| `GALLEY_API_PASSTHROUGH` | | | cluster id whose raw Typesense API is served under `/api` (e.g. `/api/collections`), so that scripts and tools reach Typesense at Galley's address; the caller sends its own `X-TYPESENSE-API-KEY`, and these calls are not in the audit log |
 | `GALLEY_LISTEN` | | `0.0.0.0:8120` in the image | listen address |
 
 <details>

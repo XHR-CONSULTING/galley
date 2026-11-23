@@ -15,6 +15,7 @@ import (
 //	GALLEY_SESSION_TTL             Go duration (default 12h)
 //	GALLEY_DATA_DIR                directory of the collected statistics (default: none, statistics off)
 //	GALLEY_STATS_RETENTION_DAYS    how long statistics are kept (default 90)
+//	GALLEY_API_PASSTHROUGH         cluster id whose raw Typesense API is served under /api (default: none)
 //	GALLEY_CLUSTERS                comma-separated cluster ids, e.g. "local,prod"
 //	GALLEY_CLUSTER_<ID>_URL        Typesense URL
 //	GALLEY_CLUSTER_<ID>_API_KEY    admin key
@@ -34,6 +35,7 @@ func FromEnv(lookup func(string) (string, bool)) (*Config, error) {
 	cfg := defaults()
 	cfg.SessionSecret = get("GALLEY_SESSION_SECRET")
 	cfg.DataDir = get("GALLEY_DATA_DIR")
+	cfg.APIPassthrough = get("GALLEY_API_PASSTHROUGH")
 	if v := get("GALLEY_STATS_RETENTION_DAYS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {

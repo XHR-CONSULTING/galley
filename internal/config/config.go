@@ -43,6 +43,9 @@ type Config struct {
 	DataDir string `json:"data_dir"`
 	// StatsRetentionDays is how long statistics are kept.
 	StatsRetentionDays int `json:"stats_retention_days"`
+	// APIPassthrough is the id of the cluster whose raw Typesense API is served
+	// under /api, for scripts and tools to reach it at Galley's address. Empty turns it off.
+	APIPassthrough string `json:"api_passthrough"`
 }
 
 const defaultRetentionDays = 90
@@ -134,6 +137,9 @@ func (c *Config) validate() error {
 		if !envs[cl.Env] {
 			return fmt.Errorf("cluster %s: env must be dev, staging or prod", cl.ID)
 		}
+	}
+	if c.APIPassthrough != "" && !seen[c.APIPassthrough] {
+		return fmt.Errorf("api_passthrough: unknown cluster %q", c.APIPassthrough)
 	}
 	return nil
 }
