@@ -21,17 +21,23 @@
 	let loading = $state(false);
 	let timer: ReturnType<typeof setInterval> | undefined;
 
+	// Same keys as internal/stats/ops.go.
 	const OP_LABELS: Record<string, string> = {
 		search: 'Searches',
+		multi_search: 'Multi-search requests',
 		import: 'Import requests',
-		write: 'Document writes',
+		add: 'Document adds (create, upsert)',
+		update: 'Document partial updates',
+		update_by_filter: 'Updates by filter',
+		delete_doc: 'Document deletes',
 		delete: 'Deletes by filter',
 		get: 'Document reads',
 		export: 'Exports',
 		collection: 'Collection reads and changes',
 		config: 'Configuration (aliases, synonyms, keys…)',
 		monitoring: 'Monitoring (health, metrics, stats)',
-		other: 'Other'
+		other: 'Other',
+		write: 'Document writes (collected before the split)'
 	};
 	const ORDER = Object.keys(OP_LABELS);
 	const S = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'];
@@ -67,14 +73,25 @@
 
 	const op = (name: string) => data?.totals?.[name] ?? 0;
 	const requests = $derived(ORDER.filter((o) => o !== 'monitoring').reduce((s, o) => s + op(o), 0));
-	const indexing = $derived(op('import') + op('write') + op('delete'));
+	// Writes of a single document or by filter; `write` holds those collected before they were split.
+	const WRITES = ['add', 'update', 'update_by_filter', 'write'];
+	const DELETES = ['delete_doc', 'delete'];
+	const searches = $derived(op('search') + op('multi_search'));
+	const writes = $derived(WRITES.reduce((s, o) => s + op(o), 0));
+	const deletes = $derived(DELETES.reduce((s, o) => s + op(o), 0));
+	const indexing = $derived(op('import') + writes + deletes);
 
 	function series(keys: string[], pick: (p: Statistics['points'][number], key: string) => number | null): TimePoint[] {
 		return (data?.points ?? []).map((p) => ({ t: p.t, values: keys.map((k) => pick(p, k)) }));
 	}
-	const searchPoints = $derived(series(['search'], (p, k) => p.ops[k] ?? 0));
-	const indexPoints = $derived(series(['import', 'write', 'delete'], (p, k) => p.ops[k] ?? 0));
-	const latencyPoints = $derived(series(['search'], (p, k) => p.latency[k] ?? null));
+	const sum = (p: Statistics['points'][number], keys: string[]) => keys.reduce((s, k) => s + (p.ops[k] ?? 0), 0);
+	const allPoints = $derived(series(['all'], (p) => sum(p, ORDER.filter((o) => o !== 'monitoring'))));
+	const searchPoints = $derived(series(['search', 'multi_search'], (p, k) => p.ops[k] ?? 0));
+	const INDEX_GROUPS: Record<string, string[]> = { import: ['import'], writes: WRITES, deletes: DELETES };
+	const indexPoints = $derived(series(Object.keys(INDEX_GROUPS), (p, k) => sum(p, INDEX_GROUPS[k])));
+	const latencyPoints = $derived(series(['search', 'multi_search'], (p, k) => p.latency[k] ?? null));
+	// Average of both search endpoints, weighted by their requests.
+	const searchLatency = $derived(searches ? (((data?.latency?.search ?? 0) * op('search') + (data?.latency?.multi_search ?? 0) * op('multi_search')) / searches) : 0);
 
 	const nodes = $derived(data?.nodes ?? []);
 	const cpuCell = (p: Statistics['points'][number], n: string) => {
@@ -136,9 +153,9 @@
 				{/if}
 			</div>
 		{/snippet}
-		{@render tile('Searches', count(Math.round(op('search'))), 'documents/search and multi_search')}
-		{@render tile('Search latency', data?.latency?.search ? fmtMs(data.latency.search) : '–', 'average, weighted by searches')}
-		{@render tile('Indexing requests', count(Math.round(indexing)), `${count(Math.round(op('import')))} imports · ${count(Math.round(op('write')))} writes`)}
+		{@render tile('Searches', count(Math.round(searches)), `${count(Math.round(op('search')))} single · ${count(Math.round(op('multi_search')))} multi-search`)}
+		{@render tile('Search latency', searchLatency ? fmtMs(searchLatency) : '–', 'average, weighted by requests')}
+		{@render tile('Indexing requests', count(Math.round(indexing)), `${count(Math.round(op('import')))} imports · ${count(Math.round(writes))} writes · ${count(Math.round(deletes))} deletes`)}
 		{@render tile('All requests', count(Math.round(requests)), 'without monitoring calls')}
 	</section>
 
@@ -158,19 +175,28 @@
 				</section>
 			{/snippet}
 
-			{#snippet searches()}<TimeChart label="Searches per {stepLabel}" points={searchPoints} series={[{ label: 'Searches', color: S[0] }]} step={data!.step} format={fmtCount} />{/snippet}
-			{@render chart('Searches', `per ${stepLabel}`, searches)}
+			{#snippet all()}<TimeChart label="All requests per {stepLabel}" points={allPoints} series={[{ label: 'Requests', color: S[0] }]} step={data!.step} format={fmtCount} />{/snippet}
+			{@render chart('All requests', `per ${stepLabel}, without monitoring`, all)}
+
+			{#snippet searchChart()}<TimeChart
+					label="Search requests per {stepLabel}"
+					points={searchPoints}
+					series={[{ label: 'Searches', color: S[0] }, { label: 'Multi-search requests', color: S[1] }]}
+					step={data!.step}
+					format={fmtCount}
+				/>{/snippet}
+			{@render chart('Searches', `requests per ${stepLabel}`, searchChart)}
 
 			{#snippet idx()}<TimeChart
 					label="Indexing requests per {stepLabel}"
 					points={indexPoints}
-					series={[{ label: 'Imports', color: S[0] }, { label: 'Document writes', color: S[1] }, { label: 'Deletes by filter', color: S[2] }]}
+					series={[{ label: 'Imports', color: S[0] }, { label: 'Writes', color: S[1] }, { label: 'Deletes', color: S[2] }]}
 					step={data!.step}
 					format={fmtCount}
 				/>{/snippet}
 			{@render chart('Indexing', `requests per ${stepLabel}`, idx)}
 
-			{#snippet lat()}<TimeChart label="Search latency" kind="line" points={latencyPoints} series={[{ label: 'Search latency', color: S[0] }]} step={data!.step} format={fmtMs} />{/snippet}
+			{#snippet lat()}<TimeChart label="Search latency" kind="line" points={latencyPoints} series={[{ label: 'Searches', color: S[0] }, { label: 'Multi-search requests', color: S[1] }]} step={data!.step} format={fmtMs} />{/snippet}
 			{@render chart('Search latency', 'average', lat)}
 
 			{#if nodes.length}

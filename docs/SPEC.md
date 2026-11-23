@@ -120,7 +120,7 @@ Typesense keeps no history: `/stats.json` only gives the requests per second of 
 
 - reads `/stats.json` on every node every 10 seconds and turns the rates into counts (rate × seconds since the previous read, gaps over 30 seconds are not filled);
 - reads `/metrics.json` every 30 seconds for CPU, memory and disk;
-- classifies each endpoint into an operation (search, import, write, delete, get, export, collection, config, monitoring) and, when it targets one, a collection;
+- classifies each endpoint into an operation and, when it targets one, a collection: search, multi-search, import, document add (`POST documents`), partial update (`PATCH documents/<id>`), update by filter, document delete, delete by filter, get, export, collection, config, monitoring. A multi-search counts as one request, however many searches it holds. Data collected before the write operations were split keeps a single `write` operation;
 - writes one line per minute and cluster to `<GALLEY_DATA_DIR>/stats/<cluster>/<YYYY-MM-DD>.jsonl` (UTC days) and removes days older than `GALLEY_STATS_RETENTION_DAYS` (90 by default).
 
 Counts are close to the real ones, not exact. A query aggregates the minutes into at most 400 points, with days starting at the viewer's midnight. Measured with 3 nodes and 30 active collections: about 3.8 MB per day; reading 90 days takes about 1.6 s and 900 MB of memory.

@@ -19,11 +19,12 @@ import (
 func TestClassify(t *testing.T) {
 	cases := map[string][2]string{
 		"GET /collections/products/documents/search":  {OpSearch, "products"},
-		"POST /multi_search":                          {OpSearch, ""},
+		"POST /multi_search":                          {OpMultiSearch, ""},
 		"POST /collections/products/documents/import": {OpImport, "products"},
-		"POST /collections/products/documents":        {OpWrite, "products"},
-		"PATCH /collections/products/documents/42":    {OpWrite, "products"},
-		"DELETE /collections/products/documents/42":   {OpWrite, "products"},
+		"POST /collections/products/documents":        {OpAdd, "products"},
+		"PATCH /collections/products/documents":       {OpUpdateByFilter, "products"},
+		"PATCH /collections/products/documents/42":    {OpUpdate, "products"},
+		"DELETE /collections/products/documents/42":   {OpDeleteDoc, "products"},
 		"DELETE /collections/products/documents":      {OpDelete, "products"},
 		"GET /collections/products/documents/42":      {OpGet, "products"},
 		"GET /collections/products/documents/export":  {OpExport, "products"},
@@ -121,15 +122,17 @@ func TestCollectorCountsAndAggregates(t *testing.T) {
 		t.Fatalf("step %d, %d points", res.Step, len(res.Points))
 	}
 	// 7 samples of 10 s: node a 2/s searches, node b 1/s multi-search.
-	if got := res.Totals[OpSearch]; got != 7*10*2+7*10*1 {
+	if got := res.Totals[OpSearch]; got != 7*10*2 {
 		t.Errorf("searches: %v", got)
+	}
+	if got := res.Totals[OpMultiSearch]; got != 7*10*1 {
+		t.Errorf("multi-searches: %v", got)
 	}
 	if got := res.Totals[OpImport]; got != 7*10*0.5 {
 		t.Errorf("imports: %v", got)
 	}
-	// Weighted: 140 searches at 10 ms, 70 at 40 ms.
-	if got := res.Latency[OpSearch]; got != (140*10+70*40)/210.0 {
-		t.Errorf("search latency: %v", got)
+	if res.Latency[OpSearch] != 10 || res.Latency[OpMultiSearch] != 40 {
+		t.Errorf("latency: %v", res.Latency)
 	}
 	if len(res.Collections) == 0 || res.Collections[0] != (CollectionCount{OpSearch, "products", 140}) {
 		t.Errorf("collections: %+v", res.Collections)
@@ -174,8 +177,8 @@ func TestCollectorNodeDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := res.Totals[OpSearch]; got != 10+10 {
-		t.Errorf("searches: %v", got)
+	if got := res.Totals[OpMultiSearch]; got != 10+10 {
+		t.Errorf("multi-searches: %v", got)
 	}
 	// The node was down on no metrics sample: the down samples only show as missing requests.
 	if len(res.Nodes) != 1 {
