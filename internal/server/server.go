@@ -82,9 +82,13 @@ func New(cfg *config.Config, ui fs.FS, logger *slog.Logger, version string, coll
 	s.mux.Handle("GET /api/clusters/{id}/nodes", s.authenticated(http.HandlerFunc(s.nodes)))
 	s.mux.Handle("GET /api/clusters/{id}/stats", s.authenticated(http.HandlerFunc(s.statistics)))
 	s.mux.Handle("/api/clusters/{id}/ts/", s.authenticated(http.HandlerFunc(s.forward)))
-	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
-	})
+	if c := s.clusters[cfg.APIPassthrough]; c != nil {
+		s.mux.Handle("/api/", newPassthrough(c.Cluster, logger))
+	} else {
+		s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusNotFound, "not found")
+		})
+	}
 	s.mux.Handle("/", spa(ui))
 
 	return securityHeaders(s.mux)
