@@ -37,6 +37,7 @@ type Collector struct {
 	current map[string]map[int64]*Bucket // cluster id -> minute -> bucket not written yet
 	last    map[string]time.Time         // node URL -> time of its last /stats.json
 	down    map[string]bool              // node URL -> unreachable at the last sample, to log changes only
+	proxy   map[string]proxyState        // "<cluster> <target>" -> last reading of a search proxy replica
 	ticks   int
 }
 
@@ -45,6 +46,7 @@ func NewCollector(store *Store, clusters []config.Cluster, retentionDays int, lo
 		store: store, clusters: clusters, retention: retentionDays, logger: logger, now: time.Now,
 		client:  &http.Client{Timeout: 5 * time.Second},
 		current: map[string]map[int64]*Bucket{}, last: map[string]time.Time{}, down: map[string]bool{},
+		proxy: map[string]proxyState{},
 	}
 }
 
@@ -87,6 +89,13 @@ func (c *Collector) sample(ctx context.Context) {
 
 	var wg sync.WaitGroup
 	for _, cl := range c.clusters {
+		if cl.SearchProxy != "" {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				c.sampleProxy(ctx, cl)
+			}()
+		}
 		for _, node := range cl.NodeURLs() {
 			wg.Add(1)
 			go func() {

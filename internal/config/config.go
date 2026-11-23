@@ -20,6 +20,10 @@ type Cluster struct {
 	// Nodes are the URLs of each node of a multi-node cluster, for the per-node
 	// view and the statistics. Empty means the cluster has one node: URL.
 	Nodes []string `json:"nodes"`
+	// SearchProxy is the Prometheus /metrics URL of the search proxy in front of
+	// the cluster, if any. Every address its host resolves to is read, so a
+	// headless service reaches each replica.
+	SearchProxy string `json:"search_proxy"`
 }
 
 // NodeURLs returns the URL of every node of the cluster.
@@ -120,6 +124,9 @@ func (c *Config) validate() error {
 			if !validURL(n) {
 				return fmt.Errorf("cluster %s: invalid node url %q", cl.ID, n)
 			}
+		}
+		if cl.SearchProxy != "" && !validURL(cl.SearchProxy) {
+			return fmt.Errorf("cluster %s: invalid search_proxy url %q", cl.ID, cl.SearchProxy)
 		}
 		if cl.APIKey == "" {
 			return fmt.Errorf("cluster %s: api_key is required", cl.ID)

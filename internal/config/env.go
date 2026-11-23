@@ -22,6 +22,7 @@ import (
 //	GALLEY_CLUSTER_<ID>_ENV        dev, staging or prod (default dev)
 //	GALLEY_CLUSTER_<ID>_READ_ONLY  true or false (default false)
 //	GALLEY_CLUSTER_<ID>_NODES      comma-separated URLs of each node (default: URL alone)
+//	GALLEY_CLUSTER_<ID>_SEARCH_PROXY  /metrics URL of the search proxy in front of the cluster (optional)
 //
 // <ID> is the cluster id in upper case, with "-" replaced by "_".
 func FromEnv(lookup func(string) (string, bool)) (*Config, error) {
@@ -58,11 +59,12 @@ func FromEnv(lookup func(string) (string, bool)) (*Config, error) {
 		}
 		prefix := "GALLEY_CLUSTER_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_"
 		cl := Cluster{
-			ID:     id,
-			Name:   get(prefix + "NAME"),
-			URL:    get(prefix + "URL"),
-			APIKey: get(prefix + "API_KEY"),
-			Env:    get(prefix + "ENV"),
+			ID:          id,
+			Name:        get(prefix + "NAME"),
+			URL:         get(prefix + "URL"),
+			APIKey:      get(prefix + "API_KEY"),
+			Env:         get(prefix + "ENV"),
+			SearchProxy: get(prefix + "SEARCH_PROXY"),
 		}
 		if cl.Name == "" {
 			cl.Name = id

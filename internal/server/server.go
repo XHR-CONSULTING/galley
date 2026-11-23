@@ -57,6 +57,8 @@ type clusterView struct {
 	Actions     []string `json:"actions"`
 	Collections []string `json:"collections"`
 	ExpiresAt   int64    `json:"expires_at,omitempty"`
+	// SearchProxy tells whether Galley reads the search proxy in front of the cluster.
+	SearchProxy bool `json:"search_proxy"`
 }
 
 // New builds the HTTP handler. collector may be nil: the statistics are then off.
@@ -218,6 +220,7 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 		out = append(out, clusterView{
 			ID: c.ID, Name: c.Name, Env: c.Env, ReadOnly: c.ReadOnly,
 			KeyID: g.KeyID, Role: access.RoleOf(g.Owner.Kind, g.Actions), Actions: g.Actions, Collections: g.Collections, ExpiresAt: g.ExpiresAt,
+			SearchProxy: c.SearchProxy != "" && s.stats != nil,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)

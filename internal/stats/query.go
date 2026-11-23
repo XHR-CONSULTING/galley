@@ -34,6 +34,8 @@ type Result struct {
 	Totals      map[string]float64 `json:"totals"`
 	Latency     map[string]float64 `json:"latency"`
 	Collections []CollectionCount  `json:"collections"`
+	// Proxy is the search proxy in front of the cluster, null when none was ever read in the range.
+	Proxy *ProxyResult `json:"proxy"`
 }
 
 type Point struct {
@@ -98,8 +100,10 @@ func (c *Collector) Query(cluster string, from, to int64, loc *time.Location) (*
 		res.Since = oldest
 	}
 
+	var proxyPoints []ProxyPoint
 	nodes := map[string]bool{}
 	for _, t := range starts {
+		proxyPoints = append(proxyPoints, proxyPoint(t, sums[t].Proxy))
 		s := sums[t]
 		p := Point{T: t, Ops: s.Ops, Latency: averages(s.Lat, s.Ops)}
 		if len(s.Nodes) > 0 {
@@ -122,6 +126,10 @@ func (c *Collector) Query(cluster string, from, to int64, loc *time.Location) (*
 		res.Nodes = append(res.Nodes, url)
 	}
 	sort.Strings(res.Nodes)
+
+	if total.Proxy != nil {
+		res.Proxy = proxyResult(proxyPoints, total.Proxy)
+	}
 
 	res.Totals = total.Ops
 	res.Latency = averages(total.Lat, total.Ops)

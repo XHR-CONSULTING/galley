@@ -160,6 +160,7 @@ Everything is set with environment variables. `<ID>` is the cluster id in upper 
 | `GALLEY_CLUSTER_<ID>_ENV` | | `dev` | `dev`, `staging` or `prod`: sets the colour of the environment marker |
 | `GALLEY_CLUSTER_<ID>_READ_ONLY` | | `false` | `true` refuses every write on this cluster, whatever the key allows |
 | `GALLEY_CLUSTER_<ID>_NODES` | | the URL | URLs of each node of a multi-node cluster, comma-separated (see [Statistics](#statistics)) |
+| `GALLEY_CLUSTER_<ID>_SEARCH_PROXY` | | | `/metrics` URL of the search proxy in front of the cluster, e.g. `http://search-proxy:9090/metrics` (see [Search proxy](#search-proxy)) |
 | `GALLEY_SESSION_TTL` | | `12h` | how long a sign-in lasts (Go duration: `30m`, `8h`…) |
 | `GALLEY_DATA_DIR` | | `/data` in the image | where statistics are stored; empty turns them off |
 | `GALLEY_STATS_RETENTION_DAYS` | | `90` | how many days of statistics are kept |
@@ -183,6 +184,14 @@ Typesense only says how many requests per second it served over the last ten sec
 - The page is shown to keys with `stats.json:list` (viewer, editor and admin all have it).
 
 **Multi-node cluster:** list every node in `GALLEY_CLUSTER_<ID>_NODES` so that Galley reads each one, and so that the Overview shows one card per node. `URL` stays the address used for everything else, usually the load-balanced service. In Kubernetes, use the pod addresses behind the headless service, e.g. `http://typesense-0.typesense-headless:8108,http://typesense-1.typesense-headless:8108,…`.
+
+### Search proxy
+
+When a search proxy sits in front of the cluster, set `GALLEY_CLUSTER_<ID>_SEARCH_PROXY` to its Prometheus `/metrics` URL: the **Search proxy** page then shows its requests by status, its latency (median and 95th percentile) next to Typesense's, its calls to Typesense by result, the searches without hits and the replicas answering.
+
+- Galley reads it with the statistics, every 10 seconds, and keeps what each counter grew by in the same files. The first reading is only a starting point.
+- Every address the host resolves to is read. In Kubernetes, point it to a headless service (`clusterIP: None`) so that each replica is read, not one at random.
+- A replica that restarts starts its counters again from zero: Galley counts from zero too.
 
 ## Running in production
 

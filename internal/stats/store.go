@@ -24,6 +24,8 @@ type Bucket struct {
 	Lat map[string]float64 `json:"lat,omitempty"`
 	// Nodes are the resources of each node, keyed by node URL.
 	Nodes map[string]*NodeSample `json:"nodes,omitempty"`
+	// Proxy is the search proxy in front of the cluster, when one is configured.
+	Proxy *ProxyBucket `json:"proxy,omitempty"`
 }
 
 // NodeSample sums the resources of a node over the samples of a bucket: divide by N.
@@ -63,6 +65,12 @@ func (b *Bucket) merge(o *Bucket) {
 		d.Disk += s.Disk
 		d.DiskTotal += s.DiskTotal
 		d.Up += s.Up
+	}
+	if o.Proxy != nil {
+		if b.Proxy == nil {
+			b.Proxy = &ProxyBucket{}
+		}
+		b.Proxy.merge(o.Proxy)
 	}
 }
 

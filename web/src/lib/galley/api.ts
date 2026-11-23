@@ -137,6 +137,8 @@ export type Cluster = {
 	actions: string[];
 	collections: string[];
 	expires_at?: number;
+	/** Whether Galley reads the search proxy in front of the cluster (GALLEY_CLUSTER_<ID>_SEARCH_PROXY). */
+	search_proxy?: boolean;
 };
 
 export type CreatedKey = {
@@ -235,6 +237,37 @@ export type Statistics = {
 	totals: Record<string, number>;
 	latency: Record<string, number>;
 	collections: { op: string; collection: string; count: number }[] | null;
+	/** The search proxy in front of the cluster, null when Galley never read one in the range. */
+	proxy: ProxyStatistics | null;
+};
+
+export type ProxyPoint = {
+	t: number;
+	/** Requests by status class: 2xx, 3xx, 4xx, 5xx. */
+	codes: Record<string, number>;
+	/** Calls to Typesense by result: ok, refused, not_found, error, unreachable. */
+	typesense: Record<string, number>;
+	no_hits: number;
+	stale: number;
+	/** In ms, null without requests. */
+	p50: number | null;
+	p95: number | null;
+	typesense_p95: Record<string, number | null>;
+	/** Replicas that answered Galley on average, null when Galley did not read the proxy. */
+	replicas: number | null;
+};
+
+export type ProxyStatistics = {
+	points: ProxyPoint[];
+	/** keys: endpoint, method, code. */
+	requests: { keys: string[]; count: number }[] | null;
+	/** keys: operation, result. */
+	typesense: { keys: string[]; count: number }[] | null;
+	no_hits: number;
+	stale: number;
+	p50: number | null;
+	p95: number | null;
+	typesense_p95: Record<string, number | null>;
 };
 
 /** Statistics Galley collected over [from, to), in Unix seconds, with days starting at the viewer's midnight. */
