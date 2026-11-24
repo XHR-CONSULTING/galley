@@ -158,3 +158,27 @@ func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+// health returns the status of each node and of the cluster, from what Galley collects for the statistics.
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	c, u, ok := s.clusterFor(w, r)
+	if !ok {
+		return
+	}
+	// Read with the cluster's admin key, as the statistics.
+	if !access.Allows(u.res.grants[c.ID].Actions, "stats.json:list") {
+		writeError(w, http.StatusForbidden, "Your API key does not allow reading the statistics")
+		return
+	}
+	if s.stats == nil {
+		writeError(w, http.StatusNotFound, "Statistics are off: set GALLEY_DATA_DIR to collect them")
+		return
+	}
+	h, err := s.stats.Health(c.ID)
+	if err != nil {
+		s.logger.Error("health: read failed", "cluster", c.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "Cannot read the health of the cluster")
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
+}

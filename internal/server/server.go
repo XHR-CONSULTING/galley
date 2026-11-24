@@ -81,6 +81,7 @@ func New(cfg *config.Config, ui fs.FS, logger *slog.Logger, version string, coll
 	s.mux.Handle("POST /api/access/keys", s.authenticated(http.HandlerFunc(s.createKey)))
 	s.mux.Handle("GET /api/clusters/{id}/nodes", s.authenticated(http.HandlerFunc(s.nodes)))
 	s.mux.Handle("GET /api/clusters/{id}/stats", s.authenticated(http.HandlerFunc(s.statistics)))
+	s.mux.Handle("GET /api/clusters/{id}/health", s.authenticated(http.HandlerFunc(s.health)))
 	s.mux.Handle("/api/clusters/{id}/ts/", s.authenticated(http.HandlerFunc(s.forward)))
 	if c := s.clusters[cfg.APIPassthrough]; c != nil {
 		s.mux.Handle("/api/", newPassthrough(c.Cluster, logger))

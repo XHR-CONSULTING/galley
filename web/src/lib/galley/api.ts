@@ -218,7 +218,23 @@ export function clusterNodes(cluster: string): Promise<NodeView[]> {
 	return api<NodeView[]>(`/api/clusters/${encodeURIComponent(cluster)}/nodes`);
 }
 
-export type NodePoint = { cpu: number; mem: number; mem_total: number; disk: number; disk_total: number; uptime: number };
+export type NodePoint = {
+	cpu: number;
+	mem: number;
+	mem_total: number;
+	disk: number;
+	disk_total: number;
+	uptime: number;
+	/** The node's container, when Galley reads it (Kubernetes or Docker): CPU in cores, working set and limit in bytes. */
+	container?: { cpu: number; mem: number; mem_limit: number };
+	/** The node's requests and average latency per operation; absent from points collected before they were kept per node. */
+	ops?: Record<string, number>;
+	latency?: Record<string, number>;
+	/** Most write batches waiting, and requests turned away. */
+	pending: number;
+	overloaded: number;
+	role?: 'leader' | 'follower';
+};
 
 export type StatsPoint = {
 	t: number;
@@ -274,4 +290,79 @@ export type ProxyStatistics = {
 export function statistics(cluster: string, from: number, to: number): Promise<Statistics> {
 	const params = new URLSearchParams({ from: String(from), to: String(to), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
 	return api<Statistics>(`/api/clusters/${encodeURIComponent(cluster)}/stats?${params}`);
+}
+
+export type HealthStatus = 'ok' | 'unknown' | 'warning' | 'critical';
+/** Level of each figure that is not ok: cpu, memory, disk, latency, pending, overloaded. */
+export type HealthAlerts = Partial<Record<'cpu' | 'memory' | 'disk' | 'latency' | 'pending' | 'overloaded', HealthStatus>>;
+
+export type NodeHealth = {
+	url: string;
+	status: HealthStatus;
+	reasons: string[];
+	alerts: HealthAlerts;
+	reachable: boolean;
+	healthy: boolean;
+	role?: 'leader' | 'follower';
+	/** % of the machine. */
+	cpu: number;
+	/** Cores, when Galley reads the container. */
+	container_cpu: number | null;
+	/** % of memory_limit: the container's limit, or the machine's memory. */
+	memory: number;
+	memory_used: number;
+	memory_limit: number;
+	memory_of_container: boolean;
+	disk: number;
+	disk_used: number;
+	disk_total: number;
+	rps: number;
+	search_rps: number;
+	write_rps: number;
+	search_latency: number;
+	pending: number;
+	overloaded: number;
+};
+
+export type HealthThresholds = {
+	cpu_warning: number;
+	cpu_critical: number;
+	memory_warning: number;
+	memory_critical: number;
+	disk_warning: number;
+	disk_critical: number;
+	latency_factor: number;
+	latency_floor_ms: number;
+	latency_min_searches: number;
+	pending_minutes: number;
+};
+
+/** The cluster now, from what Galley collects for the statistics (internal/stats/health.go). */
+export type ClusterHealth = {
+	status: HealthStatus;
+	reasons: string[];
+	up: number;
+	total: number;
+	leader: string;
+	cpu: number;
+	cpu_max: number;
+	busiest: string;
+	memory: number;
+	memory_node: string;
+	disk: number;
+	disk_node: string;
+	rps: number;
+	search_rps: number;
+	write_rps: number;
+	search_latency: number;
+	latency_max: number;
+	pending: number;
+	overloaded: number;
+	alerts: HealthAlerts;
+	nodes: NodeHealth[] | null;
+	thresholds: HealthThresholds;
+};
+
+export function clusterHealth(cluster: string): Promise<ClusterHealth> {
+	return api<ClusterHealth>(`/api/clusters/${encodeURIComponent(cluster)}/health`);
 }

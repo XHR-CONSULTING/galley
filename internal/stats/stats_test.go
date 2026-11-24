@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -50,9 +51,12 @@ type fakeNode struct {
 	rps   map[string]float64
 	lat   map[string]float64
 	cpu   string
-	down  bool
-	key   string
-	calls int
+	state int // Raft state of /debug: 1 leader, 4 follower
+	// pending_write_batches and overloaded_requests_per_second of /stats.json.
+	pending, overloaded float64
+	down                bool
+	key                 string
+	calls               int
 }
 
 func (f *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +69,12 @@ func (f *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/stats.json":
-		_ = json.NewEncoder(w).Encode(map[string]any{"requests_per_second": f.rps, "latency_ms": f.lat})
+		_ = json.NewEncoder(w).Encode(map[string]any{"requests_per_second": f.rps, "latency_ms": f.lat,
+			"pending_write_batches": f.pending, "overloaded_requests_per_second": f.overloaded})
+	case "/health":
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	case "/debug":
+		_ = json.NewEncoder(w).Encode(map[string]any{"state": f.state, "version": "30.2"})
 	case "/metrics.json":
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"system_cpu_active_percentage": f.cpu, "typesense_memory_active_bytes": "100", "system_memory_total_bytes": "1000",
@@ -257,5 +266,92 @@ func TestPickStep(t *testing.T) {
 		if got := pickStep(span); got != want {
 			t.Errorf("span %d: got %d, want %d", span, got, want)
 		}
+	}
+}
+
+func TestQueryLeavesOutNodesNoLongerConfigured(t *testing.T) {
+	c, now := newTestCollector(t, &fakeNode{key: "admin"}, &fakeNode{key: "admin"})
+	urls := c.clusters[0].Nodes
+	b := newBucket(now.Unix())
+	// The single node the cluster had before, then the configured ones in the reverse order.
+	b.Nodes = map[string]*NodeSample{
+		"http://typesense:8108": {N: 1, Up: 1, CPU: 5},
+		urls[1]:                 {N: 1, Up: 1, CPU: 20},
+		urls[0]:                 {N: 1, Up: 1, CPU: 40},
+	}
+	if err := c.store.append("prod", b); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := c.Query("prod", now.Unix()-3600, now.Unix()+60, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Nodes, urls) {
+		t.Errorf("nodes %v, expected the configured ones in their order %v", res.Nodes, urls)
+	}
+	for _, p := range res.Points {
+		if _, ok := p.Nodes["http://typesense:8108"]; ok {
+			t.Errorf("point %d has the removed node", p.T)
+		}
+	}
+}
+
+func TestQueryKeepsEachNodeApart(t *testing.T) {
+	leader := &fakeNode{key: "admin", cpu: "40", state: 1, pending: 3, rps: map[string]float64{
+		"GET /collections/products/documents/search": 2, "POST /collections/products/documents/import": 1,
+	}, lat: map[string]float64{"GET /collections/products/documents/search": 10}}
+	follower := &fakeNode{key: "admin", cpu: "20", state: 4, overloaded: 0.5, rps: map[string]float64{
+		"GET /collections/products/documents/search": 1,
+	}, lat: map[string]float64{"GET /collections/products/documents/search": 40}}
+	c, now := newTestCollector(t, leader, follower)
+	ctx := context.Background()
+	start := now.Truncate(time.Minute).Unix()
+	for i := 0; i < 6; i++ {
+		c.sample(ctx)
+		*now = now.Add(statsInterval)
+	}
+
+	res, err := c.Query("prod", start, start+60, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	urls := c.clusters[0].Nodes
+	p := res.Points[0]
+	a, b := p.Nodes[urls[0]], p.Nodes[urls[1]]
+	if a == nil || b == nil {
+		t.Fatalf("nodes %+v", p.Nodes)
+	}
+	// Six samples of ten seconds.
+	if a.Ops[OpSearch] != 120 || a.Ops[OpImport] != 60 || b.Ops[OpSearch] != 60 || b.Ops[OpImport] != 0 {
+		t.Errorf("ops %v %v", a.Ops, b.Ops)
+	}
+	if p.Ops[OpSearch] != 180 {
+		t.Errorf("cluster searches %v", p.Ops[OpSearch])
+	}
+	if a.Latency[OpSearch] != 10 || b.Latency[OpSearch] != 40 || p.Latency[OpSearch] != 20 {
+		t.Errorf("latency %v %v, cluster %v", a.Latency, b.Latency, p.Latency)
+	}
+	if a.Pending != 3 || b.Pending != 0 || a.Overloaded != 0 || b.Overloaded != 30 {
+		t.Errorf("pending %v %v, overloaded %v %v", a.Pending, b.Pending, a.Overloaded, b.Overloaded)
+	}
+	if a.Role != "leader" || b.Role != "follower" {
+		t.Errorf("roles %q %q", a.Role, b.Role)
+	}
+}
+
+func TestAbsurdLatencyIsLeftOut(t *testing.T) {
+	c, now := newTestCollector(t, &fakeNode{key: "admin", rps: map[string]float64{
+		"GET /collections/products/documents/search": 1, "GET /health": 1,
+	}, lat: map[string]float64{"GET /collections/products/documents/search": 10, "GET /health": 1.2e14}})
+	start := now.Truncate(time.Minute).Unix()
+	c.sample(context.Background())
+
+	res, err := c.Query("prod", start, start+60, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Totals[OpMonitoring] != 10 || res.Latency[OpMonitoring] != 0 || res.Latency[OpSearch] != 10 {
+		t.Errorf("totals %v, latency %v", res.Totals, res.Latency)
 	}
 }

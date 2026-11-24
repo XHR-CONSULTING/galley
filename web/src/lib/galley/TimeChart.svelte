@@ -1,5 +1,11 @@
 <script lang="ts" module>
-	export type Series = { label: string; /** CSS colour, e.g. var(--series-1). */ color: string };
+	export type Series = {
+		label: string;
+		/** CSS colour, e.g. var(--series-1). */
+		color: string;
+		/** A dashed line: a value computed from the other series, such as their average. */
+		dashed?: boolean;
+	};
 	/** One x position: values in the order of the series, null where there is no data. */
 	export type TimePoint = { t: number; values: (number | null)[] };
 </script>
@@ -30,6 +36,10 @@
 
 	let width = $state(0);
 	let hover = $state<number | null>(null);
+	// Series put forward from the legend, the others fade; null shows them all alike.
+	let focused = $state<number | null>(null);
+	const focus = $derived(focused !== null && focused < series.length ? focused : null);
+	const faded = (si: number) => focus !== null && focus !== si;
 
 	const pad = { top: 8, right: 8, bottom: 22, left: 48 };
 	const plotW = $derived(Math.max(width - pad.left - pad.right, 0));
@@ -75,7 +85,7 @@
 	const bars = $derived.by(() => {
 		if (kind !== 'bars') return [];
 		const w = Math.max(band - Math.min(2, band * 0.3), 1);
-		const out: { x: number; y: number; w: number; h: number; color: string; top: boolean }[] = [];
+		const out: { x: number; y: number; w: number; h: number; color: string; top: boolean; s: number }[] = [];
 		points.forEach((p, i) => {
 			let acc = 0;
 			const visible = p.values.map((v, s) => ({ v: v ?? 0, s })).filter(({ v }) => v > 0);
@@ -85,7 +95,7 @@
 				const y1 = y(acc);
 				const gap = k > 0 ? 2 : 0;
 				const h = y0 - y1 - gap;
-				if (h > 0.5) out.push({ x: pad.left + i * band + (band - w) / 2, y: y1, w, h, color: series[s].color, top: k === visible.length - 1 });
+				if (h > 0.5) out.push({ x: pad.left + i * band + (band - w) / 2, y: y1, w, h, color: series[s].color, top: k === visible.length - 1, s });
 			});
 		});
 		return out;
@@ -105,8 +115,10 @@
 				d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
 				pen = true;
 			});
-			return { d, color: s.color };
-		});
+			return { d, color: s.color, dashed: s.dashed, si };
+		})
+			// The series put forward is drawn last, over the others.
+			.sort((a, b) => Number(a.si === focus) - Number(b.si === focus));
 	});
 
 	function move(e: PointerEvent) {
@@ -122,10 +134,20 @@
 <figure class="grid gap-2" aria-label={label}>
 	{#if series.length > 1}
 		<figcaption class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-			{#each series as s (s.label)}
-				<span class="flex items-center gap-1.5">
-					<span class="inline-block size-2.5 rounded-sm" style="background: {s.color}"></span>{s.label}
-				</span>
+			{#each series as s, si (s.label)}
+				<button
+					type="button"
+					class="flex items-center gap-1.5 rounded-sm transition-opacity hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {faded(si) ? 'opacity-40' : ''} {focus === si ? 'text-foreground' : ''}"
+					aria-pressed={focus === si}
+					title={focus === si ? 'Show every series' : `Put ${s.label} forward`}
+					onclick={() => (focused = focus === si ? null : si)}
+				>
+					{#if s.dashed}
+						<span class="inline-block w-3 border-t-2 border-dashed" style="border-color: {s.color}"></span>
+					{:else}
+						<span class="inline-block size-2.5 rounded-sm" style="background: {s.color}"></span>
+					{/if}{s.label}
+				</button>
 			{/each}
 		</figcaption>
 	{/if}
@@ -149,14 +171,24 @@
 						<path
 							d="M{b.x},{b.y + b.h} V{b.y + Math.min(2, b.w / 2)} q0,-{Math.min(2, b.w / 2)} {Math.min(2, b.w / 2)},-{Math.min(2, b.w / 2)} H{b.x + b.w - Math.min(2, b.w / 2)} q{Math.min(2, b.w / 2)},0 {Math.min(2, b.w / 2)},{Math.min(2, b.w / 2)} V{b.y + b.h} Z"
 							style="fill: {b.color}"
+							opacity={faded(b.s) ? 0.2 : 1}
 						/>
 					{:else}
-						<rect x={b.x} y={b.y} width={b.w} height={b.h} style="fill: {b.color}" />
+						<rect x={b.x} y={b.y} width={b.w} height={b.h} style="fill: {b.color}" opacity={faded(b.s) ? 0.2 : 1} />
 					{/if}
 				{/each}
 
-				{#each lines as l, i (i)}
-					<path d={l.d} fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" style="stroke: {l.color}" />
+				{#each lines as l (l.si)}
+					<path
+						d={l.d}
+						fill="none"
+						stroke-width={focus === l.si ? 2.5 : 2}
+						stroke-linejoin="round"
+						stroke-linecap="round"
+						stroke-dasharray={l.dashed ? '5 4' : undefined}
+						opacity={faded(l.si) ? 0.15 : 1}
+						style="stroke: {l.color}"
+					/>
 				{/each}
 				{#if kind === 'line' && tip}
 					<line x1={tipLeft} x2={tipLeft} y1={pad.top} y2={pad.top + plotH} class="stroke-foreground/30" stroke-width="1" />
@@ -186,7 +218,7 @@
 				>
 					<div class="font-medium">{rangeLabel(tip.t)}</div>
 					{#each series as s, si (s.label)}
-						<div class="flex items-center justify-between gap-4">
+						<div class="flex items-center justify-between gap-4 {s.dashed ? 'border-t pt-1' : ''} {focus === si ? 'font-medium' : ''}">
 							<span class="flex items-center gap-1.5 text-muted-foreground">
 								<span class="inline-block size-2 rounded-sm" style="background: {s.color}"></span>{s.label}
 							</span>

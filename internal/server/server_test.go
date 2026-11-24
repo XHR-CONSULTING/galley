@@ -562,6 +562,12 @@ func TestStatisticsAccess(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("without stats.json:list: %d %s", rec.Code, rec.Body)
 	}
+	if rec := do(h, "GET", "/api/clusters/local/health", "", map[string]string{"Cookie": auth["Cookie"]}); rec.Code != http.StatusNotFound {
+		t.Errorf("health, statistics off: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(h, "GET", "/api/clusters/local/health", "", map[string]string{"Cookie": other["Cookie"]}); rec.Code != http.StatusForbidden {
+		t.Errorf("health without stats.json:list: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestStatisticsValidatesTheRange(t *testing.T) {
@@ -593,5 +599,8 @@ func TestStatisticsValidatesTheRange(t *testing.T) {
 		if rec := do(h, "GET", "/api/clusters/local/stats?"+target, "", auth); rec.Code != want {
 			t.Errorf("%s: %d %s", target, rec.Code, rec.Body)
 		}
+	}
+	if rec := do(h, "GET", "/api/clusters/local/health", "", auth); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"unknown"`) {
+		t.Errorf("health before any reading: %d %s", rec.Code, rec.Body)
 	}
 }

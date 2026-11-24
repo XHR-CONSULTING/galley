@@ -1,6 +1,7 @@
 package stats
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,7 +28,8 @@ type Result struct {
 	To    int64 `json:"to"`
 	Step  int64 `json:"step"`
 	Since int64 `json:"since"` // start of the oldest day collected, 0 if none
-	// Nodes lists the nodes that appear in the points.
+	// Nodes lists the configured nodes that appear in the points, in the order of the configuration. A node removed
+	// from the configuration is left out: its past points describe a cluster that no longer exists.
 	Nodes  []string `json:"nodes"`
 	Points []Point  `json:"points"`
 	// Totals and Latency are over the whole range; Latency is the average in ms.
@@ -54,6 +56,24 @@ type NodePoint struct {
 	DiskTotal float64 `json:"disk_total"`
 	// Uptime is the share of samples where the node answered, 0 to 1.
 	Uptime float64 `json:"uptime"`
+	// Container is the container of the node, null without a container source or reading.
+	Container *ContainerPoint `json:"container,omitempty"`
+	// The node's requests and average latency per operation, as Ops and Latency of the point. Absent from the points
+	// collected before Galley kept them per node.
+	Ops     map[string]float64 `json:"ops,omitempty"`
+	Latency map[string]float64 `json:"latency,omitempty"`
+	// Pending is the most write batches the node had waiting, Overloaded the requests it turned away.
+	Pending    float64 `json:"pending"`
+	Overloaded float64 `json:"overloaded"`
+	// Role is leader or follower, the one the node had most of the step; empty when unknown.
+	Role string `json:"role,omitempty"`
+}
+
+// ContainerPoint is the average use of a node's container over a step.
+type ContainerPoint struct {
+	CPU      float64 `json:"cpu"` // cores
+	Mem      float64 `json:"mem"` // working set, in bytes
+	MemLimit float64 `json:"mem_limit"`
 }
 
 type CollectionCount struct {
@@ -101,6 +121,12 @@ func (c *Collector) Query(cluster string, from, to int64, loc *time.Location) (*
 	}
 
 	var proxyPoints []ProxyPoint
+	var configured []string
+	for _, cl := range c.clusters {
+		if cl.ID == cluster {
+			configured = cl.NodeURLs()
+		}
+	}
 	nodes := map[string]bool{}
 	for _, t := range starts {
 		proxyPoints = append(proxyPoints, proxyPoint(t, sums[t].Proxy))
@@ -109,6 +135,9 @@ func (c *Collector) Query(cluster string, from, to int64, loc *time.Location) (*
 		if len(s.Nodes) > 0 {
 			p.Nodes = map[string]*NodePoint{}
 			for url, n := range s.Nodes {
+				if !slices.Contains(configured, url) {
+					continue
+				}
 				nodes[url] = true
 				np := &NodePoint{}
 				if n.N > 0 {
@@ -117,15 +146,29 @@ func (c *Collector) Query(cluster string, from, to int64, loc *time.Location) (*
 				if n.Up > 0 {
 					np.CPU, np.Mem, np.MemTotal, np.Disk, np.DiskTotal = n.CPU/n.Up, n.Mem/n.Up, n.MemTotal/n.Up, n.Disk/n.Up, n.DiskTotal/n.Up
 				}
+				np.Ops, np.Pending, np.Overloaded = n.Ops, n.Pending, n.Overloaded
+				if len(n.Lat) > 0 {
+					np.Latency = averages(n.Lat, n.Ops)
+				}
+				if n.RN > 0 {
+					np.Role = "follower"
+					if n.Leader*2 > n.RN {
+						np.Role = "leader"
+					}
+				}
+				if n.CN > 0 {
+					np.Container = &ContainerPoint{CPU: n.CCPU / n.CN, Mem: n.CMem / n.CN, MemLimit: n.CMemLimit / n.CN}
+				}
 				p.Nodes[url] = np
 			}
 		}
 		res.Points = append(res.Points, p)
 	}
-	for url := range nodes {
-		res.Nodes = append(res.Nodes, url)
+	for _, url := range configured {
+		if nodes[url] {
+			res.Nodes = append(res.Nodes, url)
+		}
 	}
-	sort.Strings(res.Nodes)
 
 	if total.Proxy != nil {
 		res.Proxy = proxyResult(proxyPoints, total.Proxy)

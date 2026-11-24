@@ -28,7 +28,8 @@ type Bucket struct {
 	Proxy *ProxyBucket `json:"proxy,omitempty"`
 }
 
-// NodeSample sums the resources of a node over the samples of a bucket: divide by N.
+// NodeSample sums the resources of a node over the samples of a bucket: divide by N. Ops and Lat are the node's share
+// of the bucket's, Pending the most write batches it had waiting, Overloaded the requests it turned away.
 type NodeSample struct {
 	N         float64 `json:"n"`
 	CPU       float64 `json:"cpu"`
@@ -37,6 +38,19 @@ type NodeSample struct {
 	Disk      float64 `json:"disk"`
 	DiskTotal float64 `json:"disk_total"`
 	Up        float64 `json:"up"` // samples where the node answered
+	// The container of the node, when the cluster has a container source: CN counts its readings.
+	CN        float64 `json:"cn,omitempty"`
+	CCPU      float64 `json:"ccpu,omitempty"` // cores
+	CMem      float64 `json:"cmem,omitempty"` // working set
+	CMemLimit float64 `json:"cmem_limit,omitempty"`
+
+	Ops        map[string]float64 `json:"ops,omitempty"`
+	Lat        map[string]float64 `json:"lat,omitempty"`
+	Pending    float64            `json:"pending,omitempty"`
+	Overloaded float64            `json:"overloaded,omitempty"`
+	// Raft role: RN readings of /debug, Leader of them where the node led the cluster.
+	RN     float64 `json:"rn,omitempty"`
+	Leader float64 `json:"leader,omitempty"`
 }
 
 func newBucket(t int64) *Bucket {
@@ -65,6 +79,16 @@ func (b *Bucket) merge(o *Bucket) {
 		d.Disk += s.Disk
 		d.DiskTotal += s.DiskTotal
 		d.Up += s.Up
+		d.CN += s.CN
+		d.CCPU += s.CCPU
+		d.CMem += s.CMem
+		d.CMemLimit += s.CMemLimit
+		addAll(&d.Ops, s.Ops)
+		addAll(&d.Lat, s.Lat)
+		d.Pending = max(d.Pending, s.Pending)
+		d.Overloaded += s.Overloaded
+		d.RN += s.RN
+		d.Leader += s.Leader
 	}
 	if o.Proxy != nil {
 		if b.Proxy == nil {
