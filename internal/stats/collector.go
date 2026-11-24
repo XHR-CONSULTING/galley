@@ -2,9 +2,7 @@ package stats
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -44,8 +42,9 @@ type Collector struct {
 	proxy   map[string]proxyState        // "<cluster> <target>" -> last reading of a search proxy replica
 	// containers reads the container of each node, per cluster id; a cluster without a container source has none.
 	containers     map[string]containerReader
-	containerFails map[string]bool     // node URL -> its container could not be read at the last reading
-	latest         map[string]*nodeNow // node URL -> its latest reading, for Health
+	containerFails map[string]bool      // node URL -> its container could not be read at the last reading
+	latest         map[string]*nodeNow  // node URL -> its latest reading, for Health
+	hours          map[string]hourCache // cluster id -> its last hour, for Health
 	ticks          int
 }
 
@@ -55,7 +54,7 @@ func NewCollector(store *Store, clusters []config.Cluster, retentionDays int, lo
 		client:  &http.Client{Timeout: 5 * time.Second},
 		current: map[string]map[int64]*Bucket{}, last: map[string]time.Time{}, down: map[string]bool{},
 		proxy: map[string]proxyState{}, containers: map[string]containerReader{}, containerFails: map[string]bool{},
-		latest: map[string]*nodeNow{},
+		latest: map[string]*nodeNow{}, hours: map[string]hourCache{},
 	}
 	for _, cl := range clusters {
 		r, err := newContainerReader(cl)
@@ -158,7 +157,7 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 		var debug struct {
 			State int `json:"state"`
 		}
-		if c.get(ctx, cl, node, "/debug", &debug) == nil {
+		if err == nil && c.get(ctx, cl, node, "/debug", &debug) == nil {
 			sample.RN = 1
 			if debug.State == 1 {
 				sample.Leader = 1
@@ -174,7 +173,6 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.keepLatest(node, now, err == nil, healthy, st, sample)
 	if err != nil {
 		if !c.down[node] {
 			c.logger.Warn("statistics: node unreachable", "cluster", cl.ID, "node", node, "error", err)
@@ -188,6 +186,7 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 
 	b := c.bucket(cl.ID, now)
 	if err != nil {
+		c.keepLatest(node, false, false, 0, nil)
 		if sample != nil {
 			b.merge(&Bucket{Nodes: map[string]*NodeSample{node: sample}})
 		}
@@ -223,45 +222,43 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 		}
 	}
 	b.merge(&Bucket{Nodes: map[string]*NodeSample{node: sample}})
+	c.keepLatest(node, true, healthy, secs, sample)
 }
 
-// keepLatest updates the latest reading of a node; the caller holds mu. The resources and the role, read every third
-// sample, stay from the previous reading in between.
-func (c *Collector) keepLatest(node string, now time.Time, reachable, healthy bool, st statsJSON, sample *NodeSample) {
+// keepLatest updates the latest reading of a node from its sample of secs seconds; the caller holds mu. The resources
+// and the role, read every third sample, stay from the previous reading in between.
+func (c *Collector) keepLatest(node string, reachable, healthy bool, secs float64, sample *NodeSample) {
 	n := c.latest[node]
 	if n == nil {
 		n = &nodeNow{}
 		c.latest[node] = n
 	}
-	n.at, n.reachable, n.healthy = now, reachable, healthy
+	n.reachable, n.healthy = reachable, healthy
 	if !reachable {
 		n.role = ""
 		return
 	}
-	readNow(n, st)
-	if sample == nil {
+	n.readRates(sample, secs)
+	if sample.N == 0 {
 		return
 	}
-	if sample.Up > 0 {
-		n.metrics = true
+	// A reading that failed forgets the previous one: Health must not alert on figures it can no longer read.
+	n.metrics, n.container, n.role = sample.Up > 0, nil, ""
+	if n.metrics {
 		n.cpu, n.mem, n.memTotal, n.disk, n.diskTotal = sample.CPU, sample.Mem, sample.MemTotal, sample.Disk, sample.DiskTotal
 	}
 	if sample.CN > 0 {
 		n.container = &containerUsage{CPU: sample.CCPU, Mem: sample.CMem, MemLimit: sample.CMemLimit}
 	}
 	if sample.RN > 0 {
-		n.role = "follower"
-		if sample.Leader > 0 {
-			n.role = "leader"
-		}
+		n.role = role(sample.RN, sample.Leader)
 	}
 }
 
 // sampleContainer adds the reading of the node's container to sample, when the cluster has a container source.
 func (c *Collector) sampleContainer(ctx context.Context, cl config.Cluster, node string, sample *NodeSample) {
-	c.mu.Lock()
+	// Filled once by NewCollector: no lock.
 	r := c.containers[cl.ID]
-	c.mu.Unlock()
 	if r == nil {
 		return
 	}
@@ -287,20 +284,17 @@ func (c *Collector) sampleContainer(ctx context.Context, cl config.Cluster, node
 }
 
 func (c *Collector) get(ctx context.Context, cl config.Cluster, node, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(node, "/")+path, nil)
-	if err != nil {
-		return err
+	return getJSON(ctx, c.client, strings.TrimRight(node, "/")+path, http.Header{"X-Typesense-Api-Key": {cl.APIKey}}, out)
+}
+
+// nodeURLs returns the configured nodes of a cluster.
+func (c *Collector) nodeURLs(cluster string) []string {
+	for _, cl := range c.clusters {
+		if cl.ID == cluster {
+			return cl.NodeURLs()
+		}
 	}
-	req.Header.Set("X-TYPESENSE-API-KEY", cl.APIKey)
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: HTTP %d", path, resp.StatusCode)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return nil
 }
 
 // bucket returns the bucket of the minute of now; the caller holds mu. A sample

@@ -123,21 +123,30 @@ func (s *Server) nodeGet(ctx context.Context, node, path, key string, out any) e
 
 const maxStatsRange = 400 * 24 * 3600
 
-// statistics returns the statistics Galley collected for the cluster over
-// ?from=&to= (Unix seconds), aligned on the viewer's ?tz= (an IANA zone, UTC if empty).
-func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
+// statsCluster returns the cluster of a statistics request, or writes why it cannot be read.
+func (s *Server) statsCluster(w http.ResponseWriter, r *http.Request) (*cluster, bool) {
 	c, u, ok := s.clusterFor(w, r)
 	if !ok {
-		return
+		return nil, false
 	}
 	// The statistics are read with the cluster's admin key: show them only to
 	// keys that could read /stats.json themselves.
 	if !access.Allows(u.res.grants[c.ID].Actions, "stats.json:list") {
 		writeError(w, http.StatusForbidden, "Your API key does not allow reading the statistics")
-		return
+		return nil, false
 	}
 	if s.stats == nil {
 		writeError(w, http.StatusNotFound, "Statistics are off: set GALLEY_DATA_DIR to collect them")
+		return nil, false
+	}
+	return c, true
+}
+
+// statistics returns the statistics Galley collected for the cluster over
+// ?from=&to= (Unix seconds), aligned on the viewer's ?tz= (an IANA zone, UTC if empty).
+func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.statsCluster(w, r)
+	if !ok {
 		return
 	}
 
@@ -161,17 +170,8 @@ func (s *Server) statistics(w http.ResponseWriter, r *http.Request) {
 
 // health returns the status of each node and of the cluster, from what Galley collects for the statistics.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	c, u, ok := s.clusterFor(w, r)
+	c, ok := s.statsCluster(w, r)
 	if !ok {
-		return
-	}
-	// Read with the cluster's admin key, as the statistics.
-	if !access.Allows(u.res.grants[c.ID].Actions, "stats.json:list") {
-		writeError(w, http.StatusForbidden, "Your API key does not allow reading the statistics")
-		return
-	}
-	if s.stats == nil {
-		writeError(w, http.StatusNotFound, "Statistics are off: set GALLEY_DATA_DIR to collect them")
 		return
 	}
 	h, err := s.stats.Health(c.ID)

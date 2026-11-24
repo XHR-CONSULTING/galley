@@ -11,7 +11,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { statistics, errorMessage, type NodePoint, type Statistics } from '#lib/galley/api.js';
-	import { bytes, count, date } from '#lib/galley/format.js';
+	import { bytes, cores, count, date, fixed, nodeName } from '#lib/galley/format.js';
+	import { average, highest, total, opsOf, searchLatencyOf, SEARCHES } from '#lib/galley/nodestats.js';
 
 	const cluster = $derived(page.params.cluster ?? '');
 
@@ -90,21 +91,12 @@
 	const INDEX_GROUPS: Record<string, string[]> = { import: ['import'], writes: WRITES, deletes: DELETES };
 	const indexPoints = $derived(series(Object.keys(INDEX_GROUPS), (p, k) => sum(p, INDEX_GROUPS[k])));
 	const latencyPoints = $derived(series(['search', 'multi_search'], (p, k) => p.latency[k] ?? null));
-	// Average of both search endpoints, weighted by their requests.
-	const searchLatency = $derived(searches ? (((data?.latency?.search ?? 0) * op('search') + (data?.latency?.multi_search ?? 0) * op('multi_search')) / searches) : 0);
+	const searchLatency = $derived(searchLatencyOf(data?.latency, data?.totals) ?? 0);
 
 	const nodes = $derived(data?.nodes ?? []);
 	type P = Statistics['points'][number];
 	const NOT_MONITORING = ORDER.filter((o) => o !== 'monitoring');
 	const INDEXING = ['import', ...WRITES, ...DELETES];
-	const SEARCHES = ['search', 'multi_search'];
-	/** Requests of keys, null when ops is missing: a node's points collected before Galley kept them per node. */
-	const opsOf = (ops: Record<string, number> | undefined, keys: string[]) => (ops ? keys.reduce((s, k) => s + (ops[k] ?? 0), 0) : null);
-	/** Latency of both search endpoints, weighted by their requests; null without searches. */
-	function searchLatencyOf(lat: Record<string, number> | undefined, ops: Record<string, number> | undefined): number | null {
-		const n = opsOf(ops, SEARCHES);
-		return lat && ops && n ? ((lat.search ?? 0) * (ops.search ?? 0) + (lat.multi_search ?? 0) * (ops.multi_search ?? 0)) / n : null;
-	}
 
 	// The role a node had at the end of the range, for the legend.
 	const roles = $derived.by(() => {
@@ -112,15 +104,14 @@
 		for (const p of data?.points ?? []) for (const [n, v] of Object.entries(p.nodes ?? {})) if (v.role) out[n] = v.role;
 		return out;
 	});
-	const nodeLabel = (n: string) => (roles[n] ? `${host(n)} · ${roles[n]}` : host(n));
+	const nodeLabel = (n: string) => (roles[n] ? `${nodeName(n)} · ${roles[n]}` : nodeName(n));
 
-	const AVERAGE = (vals: number[]) => vals.reduce((s, v) => s + v, 0) / vals.length;
-	const HIGHEST = (vals: number[]) => Math.max(...vals);
+	type Extra = { label: string; of: (vals: number[], p: P) => number | null };
 	/**
-	 * One line per node, the same colour on every chart, a gap where the node has no value; then the extra lines, computed
-	 * from the values of the nodes at each point (dashed: a cluster figure next to the nodes).
+	 * One line per node, the same colour on every chart, a gap where the node has no value; then the extra lines, dashed,
+	 * computed from the values of the nodes at each point: a cluster figure next to the nodes.
 	 */
-	function byNode(value: (v: NodePoint) => number | null, extra: { label: string; of: (vals: number[], p: P) => number | null; dashed?: boolean }[] = []) {
+	function byNode(value: (v: NodePoint) => number | null, extra: Extra[] = []) {
 		const points: TimePoint[] = (data?.points ?? []).map((p) => {
 			const vals = nodes.map((n) => (p.nodes?.[n] ? value(p.nodes[n]) : null));
 			const seen = vals.filter((v): v is number => v !== null);
@@ -128,7 +119,7 @@
 		});
 		const series: Series[] = [
 			...nodes.map((n, i) => ({ label: nodeLabel(n), color: S[i % S.length] })),
-			...extra.map((e) => ({ label: e.label, color: 'var(--muted-foreground)', dashed: e.dashed ?? true }))
+			...extra.map((e) => ({ label: e.label, color: 'var(--muted-foreground)', dashed: true }))
 		];
 		return { points, series };
 	}
@@ -146,16 +137,146 @@
 	const containers = $derived((data?.points ?? []).some((p) => nodes.some((n) => p.nodes?.[n]?.container)));
 	const memLimit = $derived(Math.max(0, ...(data?.points ?? []).flatMap((p) => Object.values(p.nodes ?? {}).map((v) => v.container?.mem_limit ?? 0))));
 	const cpuOf = (v: NodePoint) => (containers ? (v.container?.cpu ?? null) : v.uptime ? v.cpu : null);
-	// With a limit, the share of it: the node closest to its limit is the one the kernel kills first.
-	const memOf = (v: NodePoint) =>
-		containers ? (v.container ? (v.container.mem_limit ? (v.container.mem / v.container.mem_limit) * 100 : v.container.mem) : null) : v.uptime ? v.mem : null;
+	// With a limit, the share of it: the node closest to its limit is the one the kernel kills first. A chart in shares
+	// leaves out the nodes without a limit, a chart in bytes has no node with one.
+	function memOf(v: NodePoint): number | null {
+		if (!containers) return v.uptime ? v.mem : null;
+		if (!v.container) return null;
+		if (!memPct) return v.container.mem;
+		return v.container.mem_limit ? (v.container.mem / v.container.mem_limit) * 100 : null;
+	}
 	const memPct = $derived(containers && memLimit > 0);
-	const fmtCores = (v: number) => (v === 0 ? '0' : v < 0.01 ? v.toFixed(3) : v < 1 ? v.toFixed(2) : v.toFixed(1));
-	const fmtPct = (v: number) => `${v.toFixed(v < 10 && v > 0 ? 1 : 0)} %`;
+	// Missing from the points collected before Galley kept them per node.
+	const pendingOf = (v: NodePoint) => (v.ops ? v.pending : null);
+	const overloadedOf = (v: NodePoint) => (v.ops ? v.overloaded : null);
+	const fmtPct = (v: number) => fixed(v, ' %');
+	const fmtMs = (v: number) => fixed(v, ' ms');
+	const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+	const fmtCount = (v: number) => compact.format(Math.round(v));
 
 	type ChartSpec = { title: string; sub: string; kind: 'bars' | 'line'; points: TimePoint[]; series: Series[]; format: (v: number) => string };
+	/** A chart: its By node view is one line per node of node(), with the extra cluster lines; its cluster view is cluster(). */
+	type ChartDef = {
+		title: string;
+		format: (v: number) => string;
+		node: (v: NodePoint) => number | null;
+		nodeSub: string;
+		extra?: Extra[];
+		cluster: () => Omit<ChartSpec, 'title' | 'format'>;
+		/** A figure of the nodes only: no chart without them. */
+		resource?: boolean;
+	};
 	const KEYS = ['requests', 'searches', 'indexing', 'latency', 'cpu', 'memory', 'pending', 'overloaded'] as const;
 	type Key = (typeof KEYS)[number];
+
+	const charts = $derived.by((): Record<Key, ChartDef> => {
+		const per = `per ${stepLabel}`;
+		const cpuWhat = containers ? 'container, in cores' : 'whole machine of each node, not Typesense alone';
+		const memWhat = memPct ? `share of the container limit (${bytes(memLimit)})` : containers ? 'container working set' : 'Typesense process';
+		return {
+			requests: {
+				title: 'All requests',
+				format: fmtCount,
+				node: (v) => opsOf(v.ops, NOT_MONITORING),
+				nodeSub: `${per} and node, without monitoring`,
+				cluster: () => ({ sub: `${per}, without monitoring`, kind: 'bars', points: allPoints, series: [{ label: 'Requests', color: S[0] }] })
+			},
+			searches: {
+				title: 'Searches',
+				format: fmtCount,
+				node: (v) => opsOf(v.ops, SEARCHES),
+				nodeSub: `requests ${per} and node, multi-search included`,
+				cluster: () => ({
+					sub: `requests ${per}`,
+					kind: 'bars',
+					points: searchPoints,
+					series: [
+						{ label: 'Searches', color: S[0] },
+						{ label: 'Multi-search requests', color: S[1] }
+					]
+				})
+			},
+			indexing: {
+				title: 'Indexing',
+				format: fmtCount,
+				node: (v) => opsOf(v.ops, INDEXING),
+				nodeSub: `requests ${per} and node: imports, writes, deletes`,
+				cluster: () => ({
+					sub: `requests ${per}`,
+					kind: 'bars',
+					points: indexPoints,
+					series: [
+						{ label: 'Imports', color: S[0] },
+						{ label: 'Writes', color: S[1] },
+						{ label: 'Deletes', color: S[2] }
+					]
+				})
+			},
+			latency: {
+				title: 'Search latency',
+				format: fmtMs,
+				node: (v) => searchLatencyOf(v.latency, v.ops),
+				nodeSub: 'average per node, multi-search included',
+				extra: [{ label: 'Cluster', of: (_, p) => searchLatencyOf(p.latency, p.ops) }],
+				cluster: () => ({
+					sub: 'average',
+					kind: 'line',
+					points: latencyPoints,
+					series: [
+						{ label: 'Searches', color: S[0] },
+						{ label: 'Multi-search requests', color: S[1] }
+					]
+				})
+			},
+			cpu: {
+				title: containers ? 'CPU' : 'Host CPU',
+				format: containers ? cores : fmtPct,
+				node: cpuOf,
+				nodeSub: `${cpuWhat}, average ${per}`,
+				extra: [{ label: 'Cluster average', of: average }],
+				resource: true,
+				cluster: () => ({
+					sub: `${cpuWhat}: average of the nodes and the busiest one`,
+					kind: 'line',
+					...fromNodes(cpuOf, [
+						{ label: 'Average', of: average },
+						{ label: 'Busiest node', of: highest }
+					])
+				})
+			},
+			memory: {
+				title: containers ? 'Memory' : 'Typesense memory',
+				format: memPct ? fmtPct : bytes,
+				node: memOf,
+				nodeSub: `${memWhat}, average ${per}`,
+				resource: true,
+				cluster: () => ({
+					sub: `${memWhat}: the highest node, the one at risk, and the average`,
+					kind: 'line',
+					...fromNodes(memOf, [
+						{ label: 'Highest node', of: highest },
+						{ label: 'Average', of: average }
+					])
+				})
+			},
+			pending: {
+				title: 'Pending writes',
+				format: fmtCount,
+				node: pendingOf,
+				nodeSub: `most write batches waiting ${per}`,
+				resource: true,
+				cluster: () => ({ sub: `most write batches waiting on a node ${per}`, kind: 'line', ...fromNodes(pendingOf, [{ label: 'Highest node', of: highest }]) })
+			},
+			overloaded: {
+				title: 'Overloaded',
+				format: fmtCount,
+				node: overloadedOf,
+				nodeSub: `requests turned away ${per} and node`,
+				resource: true,
+				cluster: () => ({ sub: `requests turned away ${per}`, kind: 'bars', ...fromNodes(overloadedOf, [{ label: 'Requests turned away', of: total }]) })
+			}
+		};
+	});
 
 	// Each chart has its own view; the page-wide toggle sets them all.
 	let views = $state<Partial<Record<Key, View>>>({});
@@ -164,133 +285,12 @@
 	const setAll = (v: View) => (views = Object.fromEntries(KEYS.map((k) => [k, v])));
 
 	function spec(k: Key, view: View): ChartSpec {
-		const per = `per ${stepLabel}`;
-		const nodesView = view === 'nodes';
-		switch (k) {
-			case 'requests':
-				return nodesView
-					? { title: 'All requests', sub: `${per} and node, without monitoring`, kind: 'line', format: fmtCount, ...byNode((v) => opsOf(v.ops, NOT_MONITORING)) }
-					: { title: 'All requests', sub: `${per}, without monitoring`, kind: 'bars', format: fmtCount, points: allPoints, series: [{ label: 'Requests', color: S[0] }] };
-			case 'searches':
-				return nodesView
-					? { title: 'Searches', sub: `requests ${per} and node, multi-search included`, kind: 'line', format: fmtCount, ...byNode((v) => opsOf(v.ops, SEARCHES)) }
-					: {
-							title: 'Searches',
-							sub: `requests ${per}`,
-							kind: 'bars',
-							format: fmtCount,
-							points: searchPoints,
-							series: [
-								{ label: 'Searches', color: S[0] },
-								{ label: 'Multi-search requests', color: S[1] }
-							]
-						};
-			case 'indexing':
-				return nodesView
-					? { title: 'Indexing', sub: `requests ${per} and node: imports, writes, deletes`, kind: 'line', format: fmtCount, ...byNode((v) => opsOf(v.ops, INDEXING)) }
-					: {
-							title: 'Indexing',
-							sub: `requests ${per}`,
-							kind: 'bars',
-							format: fmtCount,
-							points: indexPoints,
-							series: [
-								{ label: 'Imports', color: S[0] },
-								{ label: 'Writes', color: S[1] },
-								{ label: 'Deletes', color: S[2] }
-							]
-						};
-			case 'latency':
-				return nodesView
-					? {
-							title: 'Search latency',
-							sub: 'average per node, multi-search included',
-							kind: 'line',
-							format: fmtMs,
-							...byNode((v) => searchLatencyOf(v.latency, v.ops), [{ label: 'Cluster', of: (_, p) => searchLatencyOf(p.latency, p.ops) }])
-						}
-					: {
-							title: 'Search latency',
-							sub: 'average',
-							kind: 'line',
-							format: fmtMs,
-							points: latencyPoints,
-							series: [
-								{ label: 'Searches', color: S[0] },
-								{ label: 'Multi-search requests', color: S[1] }
-							]
-						};
-			case 'cpu': {
-				const title = containers ? 'CPU' : 'Host CPU';
-				const what = containers ? 'container, in cores' : 'whole machine of each node, not Typesense alone';
-				const format = containers ? fmtCores : fmtPct;
-				return nodesView
-					? { title, sub: `${what}, average ${per}`, kind: 'line', format, ...byNode(cpuOf, [{ label: 'Cluster average', of: AVERAGE }]) }
-					: {
-							title,
-							sub: `${what}: average of the nodes and the busiest one`,
-							kind: 'line',
-							format,
-							...fromNodes(cpuOf, [
-								{ label: 'Average', of: AVERAGE },
-								{ label: 'Busiest node', of: HIGHEST }
-							])
-						};
-			}
-			case 'memory': {
-				const title = containers ? 'Memory' : 'Typesense memory';
-				const what = memPct ? `share of the container limit (${bytes(memLimit)})` : containers ? 'container working set' : 'Typesense process';
-				const format = memPct ? fmtPct : bytes;
-				return nodesView
-					? { title, sub: `${what}, average ${per}`, kind: 'line', format, ...byNode(memOf) }
-					: {
-							title,
-							sub: `${what}: the highest node, the one at risk, and the average`,
-							kind: 'line',
-							format,
-							...fromNodes(memOf, [
-								{ label: 'Highest node', of: HIGHEST },
-								{ label: 'Average', of: AVERAGE }
-							])
-						};
-			}
-			case 'pending':
-				return nodesView
-					? { title: 'Pending writes', sub: `most write batches waiting ${per}`, kind: 'line', format: fmtCount, ...byNode((v) => (v.ops ? v.pending : null)) }
-					: {
-							title: 'Pending writes',
-							sub: `most write batches waiting on a node ${per}`,
-							kind: 'line',
-							format: fmtCount,
-							...fromNodes((v) => (v.ops ? v.pending : null), [{ label: 'Highest node', of: HIGHEST }])
-						};
-			case 'overloaded':
-				return nodesView
-					? { title: 'Overloaded', sub: `requests turned away ${per} and node`, kind: 'line', format: fmtCount, ...byNode((v) => (v.ops ? v.overloaded : null)) }
-					: {
-							title: 'Overloaded',
-							sub: `requests turned away ${per}`,
-							kind: 'bars',
-							format: fmtCount,
-							...fromNodes((v) => (v.ops ? v.overloaded : null), [{ label: 'Requests turned away', of: (vals) => vals.reduce((s, v) => s + v, 0) }])
-						};
-		}
+		const d = charts[k];
+		return view === 'nodes'
+			? { title: d.title, format: d.format, sub: d.nodeSub, kind: 'line', ...byNode(d.node, d.extra) }
+			: { title: d.title, format: d.format, ...d.cluster() };
 	}
-	// The resource charts need the nodes; every other one has a cluster view without them.
-	const shown = $derived(KEYS.filter((k) => nodes.length > 0 || ['requests', 'searches', 'indexing', 'latency'].includes(k)));
-
-	function host(url: string): string {
-		try {
-			const u = new URL(url);
-			return u.port === '8108' ? u.hostname : u.host;
-		} catch {
-			return url;
-		}
-	}
-
-	const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-	const fmtCount = (v: number) => compact.format(Math.round(v));
-	const fmtMs = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
+	const shown = $derived(KEYS.filter((k) => nodes.length > 0 || !charts[k].resource));
 
 	const stepLabel = $derived.by(() => {
 		const s = data?.step ?? 0;

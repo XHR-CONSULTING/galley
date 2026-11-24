@@ -10,7 +10,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { statistics, errorMessage, type ProxyPoint, type ProxyStatistics } from '#lib/galley/api.js';
-	import { count, date } from '#lib/galley/format.js';
+	import { count, date, fixed } from '#lib/galley/format.js';
 
 	const cluster = $derived(page.params.cluster ?? '');
 
@@ -82,7 +82,7 @@
 
 	const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 	const fmtCount = (v: number) => compact.format(Math.round(v));
-	const fmtMs = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
+	const fmtMs = (v: number) => fixed(v, ' ms');
 	const fmtReplicas = (v: number) => v.toFixed(v % 1 ? 1 : 0);
 	const stepLabel = $derived(step >= 86400 ? 'day' : step >= 3600 ? `${step / 3600} h` : `${step / 60} min`);
 	const codeClass = (code: string) => (code.startsWith('5') ? 'text-destructive' : code.startsWith('4') ? 'text-warning' : '');

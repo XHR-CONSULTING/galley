@@ -66,7 +66,6 @@ func level(value, warning, critical float64) string {
 
 // nodeNow is the latest reading of a node: its requests every 10 seconds, its resources and role every 30.
 type nodeNow struct {
-	at        time.Time
 	reachable bool // /stats.json answered
 	healthy   bool // /health said ok
 	role      string
@@ -138,18 +137,14 @@ type NodeHealth struct {
 	SearchLatency float64 `json:"search_latency"`
 	Pending       float64 `json:"pending"`
 	Overloaded    float64 `json:"overloaded"`
+
+	metrics bool // CPU, memory and disk read: the cluster averages leave the others out
 }
 
 // Health evaluates the cluster from the latest reading of each node and the last hour of statistics.
 func (c *Collector) Health(cluster string) (*Health, error) {
-	var urls []string
-	for _, cl := range c.clusters {
-		if cl.ID == cluster {
-			urls = cl.NodeURLs()
-		}
-	}
-	now := c.now()
-	hist, err := c.Query(cluster, now.Add(-time.Hour).Unix(), now.Unix(), time.UTC)
+	urls := c.nodeURLs(cluster)
+	hist, err := c.lastHour(cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +192,8 @@ func (c *Collector) Health(cluster string) (*Health, error) {
 			h.Reasons = append(h.Reasons, fmt.Sprintf("%s: %s", nodeName(nh.URL), nh.Reasons[0]))
 		}
 	}
-	if len(urls) > 1 {
+	// While a node has not been read yet, right after Galley starts, its absence says nothing of the quorum or leader.
+	if len(urls) > 1 && unknown == 0 {
 		if h.Leader == "" {
 			h.Status = StatusCritical
 			h.Reasons = append([]string{"no leader: writes are refused"}, h.Reasons...)
@@ -209,8 +205,16 @@ func (c *Collector) Health(cluster string) (*Health, error) {
 	}
 
 	var searches, latencySum float64
+	measured := 0
 	for _, nh := range answering {
-		h.CPU += nh.CPU / float64(len(answering))
+		if nh.metrics {
+			measured++
+		}
+	}
+	for _, nh := range answering {
+		if nh.metrics {
+			h.CPU += nh.CPU / float64(measured)
+		}
 		if nh.CPU >= h.CPUMax {
 			h.CPUMax, h.Busiest = nh.CPU, nh.URL
 		}
@@ -241,12 +245,51 @@ func (c *Collector) Health(cluster string) (*Health, error) {
 	if l := level(h.CPU, t.CPUWarning, t.CPUCritical); l != StatusOK {
 		h.Alerts["cpu"] = l
 	}
-	for k, v := range h.Alerts {
-		if v == "" || v == StatusOK {
-			delete(h.Alerts, k)
-		}
-	}
 	return h, nil
+}
+
+// lastHour is the last hour of statistics of a cluster, its complete minutes: read again once a minute only, when a
+// minute is complete, while every open Overview asks for the health every 10 seconds. The minute in progress is the
+// latest reading's.
+func (c *Collector) lastHour(cluster string) (*Result, error) {
+	minute := c.now().Truncate(time.Minute)
+	c.mu.Lock()
+	cached, ok := c.hours[cluster]
+	c.mu.Unlock()
+	if ok && cached.minute.Equal(minute) {
+		return cached.res, nil
+	}
+	res, err := c.Query(cluster, minute.Add(-time.Hour).Unix(), minute.Unix(), time.UTC)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.hours[cluster] = hourCache{minute: minute, res: res}
+	c.mu.Unlock()
+	return res, nil
+}
+
+type hourCache struct {
+	minute time.Time
+	res    *Result
+}
+
+// role is the Raft role of rn readings of /debug, leader of them as the leader: the one it had most.
+func role(rn, leader float64) string {
+	if leader*2 > rn {
+		return "leader"
+	}
+	return "follower"
+}
+
+// searchLatency is the average latency of the searches and multi-searches of ops, weighted by their counts; latency
+// holds the average of each operation. 0 without searches.
+func searchLatency(ops, latency map[string]float64) float64 {
+	n := ops[OpSearch] + ops[OpMultiSearch]
+	if n == 0 {
+		return 0
+	}
+	return (latency[OpSearch]*ops[OpSearch] + latency[OpMultiSearch]*ops[OpMultiSearch]) / n
 }
 
 // nodeMinute is a node in one minute of the last hour.
@@ -263,11 +306,7 @@ func nodeHistory(res *Result, url string) []nodeMinute {
 		if n == nil || n.Ops == nil {
 			continue
 		}
-		m := nodeMinute{pending: n.Pending, searches: n.Ops[OpSearch] + n.Ops[OpMultiSearch]}
-		if m.searches > 0 {
-			m.latency = (n.Latency[OpSearch]*n.Ops[OpSearch] + n.Latency[OpMultiSearch]*n.Ops[OpMultiSearch]) / m.searches
-		}
-		out = append(out, m)
+		out = append(out, nodeMinute{pending: n.Pending, searches: n.Ops[OpSearch] + n.Ops[OpMultiSearch], latency: searchLatency(n.Ops, n.Latency)})
 	}
 	return out
 }
@@ -299,6 +338,7 @@ func evaluateNode(url string, n nodeNow, hist []nodeMinute, t Thresholds) NodeHe
 	}
 
 	if n.metrics {
+		nh.metrics = true
 		nh.CPU = n.cpu
 		nh.MemoryUsed, nh.MemoryLimit = n.mem, n.memTotal
 		if n.container != nil {
@@ -369,28 +409,20 @@ func nodeName(url string) string {
 // indexingOps are the operations that write documents.
 var indexingOps = []string{OpImport, OpAdd, OpUpdate, OpUpdateByFilter, OpDeleteDoc, OpDelete, OpWrite}
 
-// readNow turns a /stats.json reading into the rates of nodeNow.
-func readNow(n *nodeNow, st statsJSON) {
-	n.rps, n.searchRPS, n.writeRPS, n.searchLatency = 0, 0, 0, 0
-	var latency float64
-	for endpoint, rps := range st.RequestsPerSecond {
-		op, _ := classify(endpoint)
-		if op == OpMonitoring || rps <= 0 {
+// readRates sets the rates of n from a node's sample of secs seconds: its requests per operation, as counted for the
+// statistics.
+func (n *nodeNow) readRates(s *NodeSample, secs float64) {
+	n.rps, n.searchRPS, n.writeRPS = 0, 0, 0
+	for op, count := range s.Ops {
+		if op == OpMonitoring {
 			continue
 		}
-		n.rps += rps
-		switch {
-		case op == OpSearch || op == OpMultiSearch:
-			n.searchRPS += rps
-			if l := st.LatencyMS[endpoint]; l >= 0 && l <= maxLatencyMS {
-				latency += l * rps
-			}
-		case slices.Contains(indexingOps, op):
-			n.writeRPS += rps
+		n.rps += count / secs
+		if slices.Contains(indexingOps, op) {
+			n.writeRPS += count / secs
 		}
 	}
-	if n.searchRPS > 0 {
-		n.searchLatency = latency / n.searchRPS
-	}
-	n.pending, n.overloaded = st.PendingWrites, st.OverloadedRequests
+	n.searchRPS = (s.Ops[OpSearch] + s.Ops[OpMultiSearch]) / secs
+	n.searchLatency = searchLatency(s.Ops, averages(s.Lat, s.Ops))
+	n.pending, n.overloaded = s.Pending, s.Overloaded/secs
 }
