@@ -3,6 +3,7 @@ package stats
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,9 @@ const (
 	metricsEvery = 3
 	// After a pause longer than this (Galley stopped, node down), the gap is not filled in.
 	maxGap = 30 * time.Second
+	// Typesense sometimes reports an absurd latency (seen: 10^14 ms on a monitoring endpoint), which would swamp every
+	// average it enters: a latency past this is left out, its requests still counted.
+	maxLatencyMS = 10 * 60 * 1000
 )
 
 // Collector reads every node of every cluster with the cluster's admin key and
@@ -38,16 +42,33 @@ type Collector struct {
 	last    map[string]time.Time         // node URL -> time of its last /stats.json
 	down    map[string]bool              // node URL -> unreachable at the last sample, to log changes only
 	proxy   map[string]proxyState        // "<cluster> <target>" -> last reading of a search proxy replica
-	ticks   int
+	// containers reads the container of each node, per cluster id; a cluster without a container source has none.
+	containers     map[string]containerReader
+	containerFails map[string]bool     // node URL -> its container could not be read at the last reading
+	latest         map[string]*nodeNow // node URL -> its latest reading, for Health
+	ticks          int
 }
 
 func NewCollector(store *Store, clusters []config.Cluster, retentionDays int, logger *slog.Logger) *Collector {
-	return &Collector{
+	c := &Collector{
 		store: store, clusters: clusters, retention: retentionDays, logger: logger, now: time.Now,
 		client:  &http.Client{Timeout: 5 * time.Second},
 		current: map[string]map[int64]*Bucket{}, last: map[string]time.Time{}, down: map[string]bool{},
-		proxy: map[string]proxyState{},
+		proxy: map[string]proxyState{}, containers: map[string]containerReader{}, containerFails: map[string]bool{},
+		latest: map[string]*nodeNow{},
 	}
+	for _, cl := range clusters {
+		r, err := newContainerReader(cl)
+		if err != nil {
+			// The statistics work without it: the charts show the CPU of the machine instead.
+			logger.Error("statistics: cannot read the containers of the nodes", "cluster", cl.ID, "error", err)
+			continue
+		}
+		if r != nil {
+			c.containers[cl.ID] = r
+		}
+	}
+	return c
 }
 
 // Run samples until ctx ends, then writes the bucket in progress.
@@ -108,8 +129,10 @@ func (c *Collector) sample(ctx context.Context) {
 }
 
 type statsJSON struct {
-	RequestsPerSecond map[string]float64 `json:"requests_per_second"`
-	LatencyMS         map[string]float64 `json:"latency_ms"`
+	RequestsPerSecond  map[string]float64 `json:"requests_per_second"`
+	LatencyMS          map[string]float64 `json:"latency_ms"`
+	PendingWrites      float64            `json:"pending_write_batches"`
+	OverloadedRequests float64            `json:"overloaded_requests_per_second"`
 }
 
 func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node string, withMetrics bool) {
@@ -129,9 +152,29 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 	if withMetrics && sample == nil {
 		sample = &NodeSample{N: 1}
 	}
+	if withMetrics {
+		c.sampleContainer(ctx, cl, node, sample)
+		// The Raft role: 1 leader, 4 follower.
+		var debug struct {
+			State int `json:"state"`
+		}
+		if c.get(ctx, cl, node, "/debug", &debug) == nil {
+			sample.RN = 1
+			if debug.State == 1 {
+				sample.Leader = 1
+			}
+		}
+	}
+
+	// /health tells a node that answers but is not ready, or lags behind the leader.
+	var health struct {
+		OK bool `json:"ok"`
+	}
+	healthy := err == nil && c.get(ctx, cl, node, "/health", &health) == nil && health.OK
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.keepLatest(node, now, err == nil, healthy, st, sample)
 	if err != nil {
 		if !c.down[node] {
 			c.logger.Warn("statistics: node unreachable", "cluster", cl.ID, "node", node, "error", err)
@@ -144,11 +187,14 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 	}
 
 	b := c.bucket(cl.ID, now)
-	if sample != nil {
-		b.merge(&Bucket{Nodes: map[string]*NodeSample{node: sample}})
-	}
 	if err != nil {
+		if sample != nil {
+			b.merge(&Bucket{Nodes: map[string]*NodeSample{node: sample}})
+		}
 		return
+	}
+	if sample == nil {
+		sample = &NodeSample{}
 	}
 
 	dt := statsInterval
@@ -157,6 +203,9 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 	}
 	c.last[node] = now
 	secs := dt.Seconds()
+	sample.Ops, sample.Lat = map[string]float64{}, map[string]float64{}
+	sample.Pending = st.PendingWrites
+	sample.Overloaded = st.OverloadedRequests * secs
 	for endpoint, rps := range st.RequestsPerSecond {
 		n := rps * secs
 		if n <= 0 {
@@ -167,8 +216,74 @@ func (c *Collector) sampleNode(ctx context.Context, cl config.Cluster, node stri
 		if col != "" {
 			b.Cols[op+"|"+col] += n
 		}
-		b.Lat[op] += st.LatencyMS[endpoint] * n
+		sample.Ops[op] += n
+		if l := st.LatencyMS[endpoint]; l >= 0 && l <= maxLatencyMS {
+			b.Lat[op] += l * n
+			sample.Lat[op] += l * n
+		}
 	}
+	b.merge(&Bucket{Nodes: map[string]*NodeSample{node: sample}})
+}
+
+// keepLatest updates the latest reading of a node; the caller holds mu. The resources and the role, read every third
+// sample, stay from the previous reading in between.
+func (c *Collector) keepLatest(node string, now time.Time, reachable, healthy bool, st statsJSON, sample *NodeSample) {
+	n := c.latest[node]
+	if n == nil {
+		n = &nodeNow{}
+		c.latest[node] = n
+	}
+	n.at, n.reachable, n.healthy = now, reachable, healthy
+	if !reachable {
+		n.role = ""
+		return
+	}
+	readNow(n, st)
+	if sample == nil {
+		return
+	}
+	if sample.Up > 0 {
+		n.metrics = true
+		n.cpu, n.mem, n.memTotal, n.disk, n.diskTotal = sample.CPU, sample.Mem, sample.MemTotal, sample.Disk, sample.DiskTotal
+	}
+	if sample.CN > 0 {
+		n.container = &containerUsage{CPU: sample.CCPU, Mem: sample.CMem, MemLimit: sample.CMemLimit}
+	}
+	if sample.RN > 0 {
+		n.role = "follower"
+		if sample.Leader > 0 {
+			n.role = "leader"
+		}
+	}
+}
+
+// sampleContainer adds the reading of the node's container to sample, when the cluster has a container source.
+func (c *Collector) sampleContainer(ctx context.Context, cl config.Cluster, node string, sample *NodeSample) {
+	c.mu.Lock()
+	r := c.containers[cl.ID]
+	c.mu.Unlock()
+	if r == nil {
+		return
+	}
+	u, err := r.read(ctx, node)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if errors.Is(err, errNoRate) {
+		return
+	}
+	if err != nil {
+		if !c.containerFails[node] {
+			c.logger.Warn("statistics: cannot read the container of a node", "cluster", cl.ID, "node", node, "error", err)
+		}
+		c.containerFails[node] = true
+		return
+	}
+	if c.containerFails[node] {
+		c.logger.Info("statistics: container of a node read again", "cluster", cl.ID, "node", node)
+		delete(c.containerFails, node)
+	}
+	sample.CN, sample.CCPU, sample.CMem, sample.CMemLimit = 1, u.CPU, u.Mem, u.MemLimit
 }
 
 func (c *Collector) get(ctx context.Context, cl config.Cluster, node, path string, out any) error {

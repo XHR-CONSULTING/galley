@@ -24,6 +24,15 @@ type Cluster struct {
 	// the cluster, if any. Every address its host resolves to is read, so a
 	// headless service reaches each replica.
 	SearchProxy string `json:"search_proxy"`
+	// KubernetesNamespace is the namespace of the Typesense pods when Galley runs in the same Kubernetes cluster: it
+	// reads the CPU and memory of each node's container from the metrics API, as kubectl top does. Typesense itself
+	// only reports the CPU of the whole machine. Each node's pod is the first label of its host name.
+	KubernetesNamespace string `json:"kubernetes_namespace"`
+	// KubernetesContainer is the name of the Typesense container in those pods (default typesense).
+	KubernetesContainer string `json:"kubernetes_container"`
+	// DockerSocket is the path of the Docker socket, to read the container of each node on a Docker host instead (local
+	// development: the socket gives full control of Docker). The container is the one holding the node host's address.
+	DockerSocket string `json:"docker_socket"`
 }
 
 // NodeURLs returns the URL of every node of the cluster.
@@ -130,6 +139,9 @@ func (c *Config) validate() error {
 		}
 		if cl.SearchProxy != "" && !validURL(cl.SearchProxy) {
 			return fmt.Errorf("cluster %s: invalid search_proxy url %q", cl.ID, cl.SearchProxy)
+		}
+		if cl.KubernetesNamespace != "" && cl.DockerSocket != "" {
+			return fmt.Errorf("cluster %s: kubernetes_namespace and docker_socket cannot both be set", cl.ID)
 		}
 		if cl.APIKey == "" {
 			return fmt.Errorf("cluster %s: api_key is required", cl.ID)

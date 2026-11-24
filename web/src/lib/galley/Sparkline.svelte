@@ -1,5 +1,21 @@
 <script lang="ts">
-	let { values, class: className = '' }: { values: number[]; class?: string } = $props();
+	let {
+		values,
+		tone = 'neutral',
+		class: className = ''
+	}: {
+		values: number[];
+		/** Colour of a figure with thresholds, after its level; neutral for one without. */
+		tone?: 'neutral' | 'ok' | 'warning' | 'critical';
+		class?: string;
+	} = $props();
+
+	const TONES = {
+		neutral: ['fill-primary/8', 'stroke-primary'],
+		ok: ['fill-success/8', 'stroke-success'],
+		warning: ['fill-warning/12', 'stroke-warning'],
+		critical: ['fill-destructive/12', 'stroke-destructive']
+	};
 
 	const width = 120;
 	const height = 32;
@@ -16,7 +32,7 @@
 
 <svg viewBox="0 0 {width} {height}" preserveAspectRatio="none" class={className} aria-hidden="true">
 	{#if path}
-		<path d="{path} L{width},{height} L0,{height} Z" class="fill-primary/8" />
-		<path d={path} fill="none" class="stroke-primary" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+		<path d="{path} L{width},{height} L0,{height} Z" class={TONES[tone][0]} />
+		<path d={path} fill="none" class={TONES[tone][1]} stroke-width="1.5" vector-effect="non-scaling-stroke" />
 	{/if}
 </svg>

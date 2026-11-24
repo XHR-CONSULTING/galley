@@ -1,11 +1,17 @@
 <script lang="ts">
 	import { cn } from '#lib/utils.js';
 
-	let { value, relative = false, accent = false }: { value: number; relative?: boolean; accent?: boolean } = $props();
+	let {
+		value,
+		relative = false,
+		accent = false,
+		warning = 75,
+		critical = 90
+	}: { value: number; relative?: boolean; accent?: boolean; /** Thresholds of an absolute bar, in %. */ warning?: number; critical?: number } = $props();
 
 	// Relative bars compare items: neutral, with the accent kept for the one that leads. Absolute ones warn when nearly full.
 	const tone = $derived(
-		relative ? (accent ? 'bg-primary' : 'bg-foreground/20') : value >= 90 ? 'bg-destructive' : value >= 75 ? 'bg-warning' : 'bg-primary'
+		relative ? (accent ? 'bg-primary' : 'bg-foreground/20') : value > critical ? 'bg-destructive' : value > warning ? 'bg-warning' : 'bg-primary'
 	);
 </script>
 

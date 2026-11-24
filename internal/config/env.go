@@ -24,6 +24,9 @@ import (
 //	GALLEY_CLUSTER_<ID>_READ_ONLY  true or false (default false)
 //	GALLEY_CLUSTER_<ID>_NODES      comma-separated URLs of each node (default: URL alone)
 //	GALLEY_CLUSTER_<ID>_SEARCH_PROXY  /metrics URL of the search proxy in front of the cluster (optional)
+//	GALLEY_CLUSTER_<ID>_KUBERNETES_NAMESPACE  namespace of the Typesense pods, to read their containers' CPU and memory (optional)
+//	GALLEY_CLUSTER_<ID>_KUBERNETES_CONTAINER  name of the Typesense container in those pods (default typesense)
+//	GALLEY_CLUSTER_<ID>_DOCKER_SOCKET         Docker socket, to read the nodes' containers on a Docker host instead (optional)
 //
 // <ID> is the cluster id in upper case, with "-" replaced by "_".
 func FromEnv(lookup func(string) (string, bool)) (*Config, error) {
@@ -67,6 +70,10 @@ func FromEnv(lookup func(string) (string, bool)) (*Config, error) {
 			APIKey:      get(prefix + "API_KEY"),
 			Env:         get(prefix + "ENV"),
 			SearchProxy: get(prefix + "SEARCH_PROXY"),
+
+			KubernetesNamespace: get(prefix + "KUBERNETES_NAMESPACE"),
+			KubernetesContainer: get(prefix + "KUBERNETES_CONTAINER"),
+			DockerSocket:        get(prefix + "DOCKER_SOCKET"),
 		}
 		if cl.Name == "" {
 			cl.Name = id
