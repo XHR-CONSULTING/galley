@@ -78,3 +78,23 @@ export function axisTime(t: number, step: number, spanDays: number, long = false
 	const hm = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false });
 	return long || spanDays >= 1 ? `${day} ${hm}` : hm;
 }
+
+/** The name of a Typesense node: its host, without the default port. */
+export function nodeName(url: string): string {
+	try {
+		const u = new URL(url);
+		return u.port === '8108' ? u.hostname : u.host;
+	} catch {
+		return url;
+	}
+}
+
+/** A figure with one decimal under 10 and none above, then its unit: 3.2 ms, 42 %. */
+export function fixed(v: number, unit: string): string {
+	return `${v.toFixed(v < 10 && v > 0 ? 1 : 0)}${unit}`;
+}
+
+/** CPU in cores, precise enough for an idle container. */
+export function cores(v: number): string {
+	return v === 0 ? '0' : v < 0.01 ? v.toFixed(3) : v < 1 ? v.toFixed(2) : v.toFixed(1);
+}

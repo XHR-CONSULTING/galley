@@ -1,3 +1,8 @@
+<script lang="ts" module>
+	/** Colour of a figure with thresholds, after its level; neutral for one without. */
+	export type Tone = 'neutral' | 'ok' | 'warning' | 'critical';
+</script>
+
 <script lang="ts">
 	let {
 		values,
@@ -5,8 +10,7 @@
 		class: className = ''
 	}: {
 		values: number[];
-		/** Colour of a figure with thresholds, after its level; neutral for one without. */
-		tone?: 'neutral' | 'ok' | 'warning' | 'critical';
+		tone?: Tone;
 		class?: string;
 	} = $props();
 

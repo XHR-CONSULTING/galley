@@ -121,12 +121,7 @@ func (c *Collector) Query(cluster string, from, to int64, loc *time.Location) (*
 	}
 
 	var proxyPoints []ProxyPoint
-	var configured []string
-	for _, cl := range c.clusters {
-		if cl.ID == cluster {
-			configured = cl.NodeURLs()
-		}
-	}
+	configured := c.nodeURLs(cluster)
 	nodes := map[string]bool{}
 	for _, t := range starts {
 		proxyPoints = append(proxyPoints, proxyPoint(t, sums[t].Proxy))
@@ -151,10 +146,7 @@ func (c *Collector) Query(cluster string, from, to int64, loc *time.Location) (*
 					np.Latency = averages(n.Lat, n.Ops)
 				}
 				if n.RN > 0 {
-					np.Role = "follower"
-					if n.Leader*2 > n.RN {
-						np.Role = "leader"
-					}
+					np.Role = role(n.RN, n.Leader)
 				}
 				if n.CN > 0 {
 					np.Container = &ContainerPoint{CPU: n.CCPU / n.CN, Mem: n.CMem / n.CN, MemLimit: n.CMemLimit / n.CN}

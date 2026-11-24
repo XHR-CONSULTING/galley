@@ -3,9 +3,10 @@
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { clusterHealth, errorMessage, statistics, type ClusterHealth, type HealthStatus, type NodeHealth, type NodePoint, type Statistics } from './api.js';
-	import { bytes } from './format.js';
+	import { bytes, cores, fixed, nodeName as host } from './format.js';
 	import Meter from './Meter.svelte';
-	import Sparkline from './Sparkline.svelte';
+	import { average, highest, opsOf, searchLatencyOf, total } from './nodestats.js';
+	import Sparkline, { type Tone } from './Sparkline.svelte';
 	import { cn } from '#lib/utils.js';
 
 	let { cluster }: { cluster: string } = $props();
@@ -43,28 +44,12 @@
 		warning: { label: 'Degraded', dot: 'bg-warning', text: 'text-warning' },
 		critical: { label: 'Unhealthy', dot: 'bg-destructive', text: 'text-destructive' }
 	};
-	type Tone = 'neutral' | 'ok' | 'warning' | 'critical';
 	const tone = (s: HealthStatus | undefined): Tone => (s === 'warning' || s === 'critical' ? s : 'ok');
-
-	function host(url: string): string {
-		try {
-			const u = new URL(url);
-			return u.port === '8108' ? u.hostname : u.host;
-		} catch {
-			return url;
-		}
-	}
 
 	// --- The last hour, one value per minute.
 	const points = $derived(hour?.points ?? []);
 	const nodes = $derived(health?.nodes ?? []);
-	const per = (ops: Record<string, number> | undefined, keys: string[]) => (ops ? keys.reduce((s, k) => s + (ops[k] ?? 0), 0) : null);
-	const SEARCHES = ['search', 'multi_search'];
 	const NOT_MONITORING = (ops: Record<string, number>) => Object.keys(ops).filter((k) => k !== 'monitoring');
-	function latencyOf(lat: Record<string, number> | undefined, ops: Record<string, number> | undefined): number | null {
-		const n = per(ops, SEARCHES);
-		return lat && ops && n ? ((lat.search ?? 0) * (ops.search ?? 0) + (lat.multi_search ?? 0) * (ops.multi_search ?? 0)) / n : null;
-	}
 	const memPct = (v: NodePoint) =>
 		v.container?.mem_limit ? (v.container.mem / v.container.mem_limit) * 100 : v.uptime && v.mem_total ? (v.mem / v.mem_total) * 100 : null;
 
@@ -81,18 +66,14 @@
 			})
 			.filter((v): v is number => v !== null);
 	}
-	const avg = (vals: number[]) => vals.reduce((s, v) => s + v, 0) / vals.length;
-	const highest = (vals: number[]) => Math.max(...vals);
-	const total = (vals: number[]) => vals.reduce((s, v) => s + v, 0);
 	const cpuOf = (v: NodePoint) => (v.uptime ? v.cpu : null);
-	const requestsOf = (v: NodePoint) => (v.ops ? (per(v.ops, NOT_MONITORING(v.ops)) ?? 0) / 60 : null);
+	const requestsOf = (v: NodePoint) => (v.ops ? (opsOf(v.ops, NOT_MONITORING(v.ops)) ?? 0) / 60 : null);
 
-	const clusterLatency = $derived(points.map((p) => latencyOf(p.latency, p.ops)).filter((v): v is number => v !== null));
+	const clusterLatency = $derived(points.map((p) => searchLatencyOf(p.latency, p.ops)).filter((v): v is number => v !== null));
 
-	const fmtPct = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} %`;
-	const fmtRate = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)}/s`;
-	const fmtMs = (v: number) => `${v.toFixed(v < 10 ? 1 : 0)} ms`;
-	const fmtCores = (v: number) => `${v < 0.01 ? v.toFixed(3) : v < 1 ? v.toFixed(2) : v.toFixed(1)} cores`;
+	const fmtPct = (v: number) => fixed(v, ' %');
+	const fmtRate = (v: number) => fixed(v, '/s');
+	const fmtMs = (v: number) => fixed(v, ' ms');
 </script>
 
 {#snippet dot(status: HealthStatus, size = 'size-2.5')}
@@ -103,13 +84,13 @@
 {/snippet}
 
 <!-- One figure: its value now, what it means, and the last hour. -->
-{#snippet figure(label: string, value: string, sub: string, level: Tone, spark: number[] | null, pct: number | null = null, thresholds: [number, number] = [75, 90])}
+{#snippet figure(label: string, value: string, sub: string, level: Tone, spark: number[] | null, pct: number | null = null, thresholds?: [number, number])}
 	<div class="grid min-w-0 content-start gap-1.5">
 		<div class="flex items-baseline justify-between gap-2">
 			<span class="text-xs text-muted-foreground">{label}</span>
 			<span class={cn('text-base font-medium tabular-nums', level === 'warning' && 'text-warning', level === 'critical' && 'text-destructive')}>{value}</span>
 		</div>
-		{#if pct !== null}<Meter value={pct} warning={thresholds[0]} critical={thresholds[1]} />{/if}
+		{#if pct !== null}<Meter value={pct} warning={thresholds?.[0]} critical={thresholds?.[1]} />{/if}
 		{#if spark}
 			{#if spark.length > 1}
 				<Sparkline values={spark} tone={level} class="h-7 w-full" />
@@ -153,7 +134,7 @@
 				fmtPct(h.cpu),
 				h.total > 1 && h.busiest ? `average · busiest ${host(h.busiest)} ${fmtPct(h.cpu_max)}` : 'of the machine',
 				tone(h.alerts.cpu),
-				clusterSeries(cpuOf, avg)
+				clusterSeries(cpuOf, average)
 			)}
 			{@render figure(
 				'Memory',
@@ -202,7 +183,7 @@
 				{@render figure(
 					'CPU',
 					fmtPct(n.cpu),
-					n.container_cpu !== null ? `of the machine · container ${fmtCores(n.container_cpu)}` : 'of the machine',
+					n.container_cpu !== null ? `of the machine · container ${cores(n.container_cpu)} cores` : 'of the machine',
 					tone(n.alerts.cpu),
 					nodeSeries(n.url, cpuOf),
 					n.cpu,
@@ -232,7 +213,7 @@
 					n.search_rps ? fmtMs(n.search_latency) : '–',
 					'average of its searches',
 					tone(n.alerts.latency),
-					nodeSeries(n.url, (v) => latencyOf(v.latency, v.ops))
+					nodeSeries(n.url, (v) => searchLatencyOf(v.latency, v.ops))
 				)}
 				<div class="flex items-baseline justify-between gap-2 text-xs">
 					<span class="text-muted-foreground">Pending writes</span>

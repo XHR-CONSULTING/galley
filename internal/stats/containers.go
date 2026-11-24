@@ -90,6 +90,17 @@ type kubernetesReader struct {
 	container string
 	tokenFile string
 	client    *http.Client
+
+	mu     sync.Mutex
+	limits map[string]podLimit // pod -> its memory limit, read again every limitTTL
+}
+
+// A pod's limit only changes when it is recreated: its spec is read again every few minutes, not at each reading.
+const limitTTL = 5 * time.Minute
+
+type podLimit struct {
+	memory float64
+	read   time.Time
 }
 
 // newKubernetesReader reaches the API server of the cluster Galley runs in, with the token of its service account.
@@ -143,20 +154,6 @@ func (k *kubernetesReader) read(ctx context.Context, node string) (containerUsag
 	if err := k.get(ctx, "/apis/metrics.k8s.io/v1beta1"+base, &metrics); err != nil {
 		return containerUsage{}, err
 	}
-	var spec struct {
-		Spec struct {
-			Containers []struct {
-				Name      string `json:"name"`
-				Resources struct {
-					Limits map[string]string `json:"limits"`
-				} `json:"resources"`
-			} `json:"containers"`
-		} `json:"spec"`
-	}
-	if err := k.get(ctx, "/api/v1"+base, &spec); err != nil {
-		return containerUsage{}, err
-	}
-
 	var usage map[string]string
 	for _, c := range metrics.Containers {
 		if c.Name == container {
@@ -174,14 +171,50 @@ func (k *kubernetesReader) read(ctx context.Context, node string) (containerUsag
 	if u.Mem, err = quantity(usage["memory"]); err != nil {
 		return containerUsage{}, fmt.Errorf("pod %s memory: %w", pod, err)
 	}
-	for _, c := range spec.Spec.Containers {
-		if c.Name == container && c.Resources.Limits["memory"] != "" {
-			if u.MemLimit, err = quantity(c.Resources.Limits["memory"]); err != nil {
-				return containerUsage{}, fmt.Errorf("pod %s memory limit: %w", pod, err)
-			}
-		}
+	if u.MemLimit, err = k.memoryLimit(ctx, base, pod, container); err != nil {
+		return containerUsage{}, err
 	}
 	return u, nil
+}
+
+// memoryLimit is the memory limit of the container in the pod's spec, 0 without one.
+func (k *kubernetesReader) memoryLimit(ctx context.Context, base, pod, container string) (float64, error) {
+	k.mu.Lock()
+	cached, ok := k.limits[pod]
+	k.mu.Unlock()
+	if ok && time.Since(cached.read) < limitTTL {
+		return cached.memory, nil
+	}
+	var spec struct {
+		Spec struct {
+			Containers []struct {
+				Name      string `json:"name"`
+				Resources struct {
+					Limits map[string]string `json:"limits"`
+				} `json:"resources"`
+			} `json:"containers"`
+		} `json:"spec"`
+	}
+	if err := k.get(ctx, "/api/v1"+base, &spec); err != nil {
+		return 0, err
+	}
+	limit := 0.0
+	for _, c := range spec.Spec.Containers {
+		if c.Name == container && c.Resources.Limits["memory"] != "" {
+			v, err := quantity(c.Resources.Limits["memory"])
+			if err != nil {
+				return 0, fmt.Errorf("pod %s memory limit: %w", pod, err)
+			}
+			limit = v
+		}
+	}
+	k.mu.Lock()
+	if k.limits == nil {
+		k.limits = map[string]podLimit{}
+	}
+	k.limits[pod] = podLimit{memory: limit, read: time.Now()}
+	k.mu.Unlock()
+	return limit, nil
 }
 
 // quantity reads a Kubernetes quantity such as 250m, 1472Mi or 2Gi.
@@ -208,8 +241,15 @@ type dockerReader struct {
 	client  *http.Client
 	resolve func(ctx context.Context, host string) ([]string, error)
 
-	mu   sync.Mutex
-	prev map[string]cpuReading // container id -> previous reading
+	mu         sync.Mutex
+	prev       map[string]cpuReading    // container id -> previous reading
+	containers map[string]nodeContainer // node host -> its container, found again when it stops answering
+}
+
+type nodeContainer struct {
+	id       string
+	memLimit float64 // 0: no limit
+	found    time.Time
 }
 
 type cpuReading struct {
@@ -223,9 +263,10 @@ func newDockerReader(socket string) *dockerReader {
 		return d.DialContext(ctx, "unix", socket)
 	}}
 	return &dockerReader{
-		client:  &http.Client{Timeout: 5 * time.Second, Transport: transport},
-		resolve: net.DefaultResolver.LookupHost,
-		prev:    map[string]cpuReading{},
+		client:     &http.Client{Timeout: 5 * time.Second, Transport: transport},
+		resolve:    net.DefaultResolver.LookupHost,
+		prev:       map[string]cpuReading{},
+		containers: map[string]nodeContainer{},
 	}
 }
 
@@ -234,10 +275,36 @@ func (d *dockerReader) get(ctx context.Context, path string, out any) error {
 }
 
 func (d *dockerReader) read(ctx context.Context, node string) (containerUsage, error) {
-	// The container of a node is the one holding the address its host name resolves to.
-	addrs, err := d.resolve(ctx, nodeHost(node))
+	host := nodeHost(node)
+	d.mu.Lock()
+	c, ok := d.containers[host]
+	d.mu.Unlock()
+	// Looked for again now and then too: its limit can change in place (docker update).
+	if !ok || time.Since(c.found) > limitTTL {
+		var err error
+		if c, err = d.find(ctx, host); err != nil {
+			return containerUsage{}, err
+		}
+		d.mu.Lock()
+		d.containers[host] = c
+		d.mu.Unlock()
+	}
+	u, err := d.usage(ctx, c)
+	if err != nil && !errors.Is(err, errNoRate) {
+		// Stopped or recreated, maybe: look for it again next time.
+		d.mu.Lock()
+		delete(d.containers, host)
+		delete(d.prev, c.id)
+		d.mu.Unlock()
+	}
+	return u, err
+}
+
+// find returns the container of a node: the one holding the address its host name resolves to.
+func (d *dockerReader) find(ctx context.Context, host string) (nodeContainer, error) {
+	addrs, err := d.resolve(ctx, host)
 	if err != nil {
-		return containerUsage{}, err
+		return nodeContainer{}, err
 	}
 	var containers []struct {
 		ID              string `json:"Id"`
@@ -248,20 +315,28 @@ func (d *dockerReader) read(ctx context.Context, node string) (containerUsage, e
 		} `json:"NetworkSettings"`
 	}
 	if err := d.get(ctx, "/containers/json", &containers); err != nil {
-		return containerUsage{}, err
+		return nodeContainer{}, err
 	}
-	id := ""
 	for _, c := range containers {
 		for _, n := range c.NetworkSettings.Networks {
 			if n.IPAddress != "" && slices.Contains(addrs, n.IPAddress) {
-				id = c.ID
+				var inspect struct {
+					HostConfig struct {
+						Memory float64 `json:"Memory"` // 0: no limit
+					} `json:"HostConfig"`
+				}
+				if err := d.get(ctx, "/containers/"+c.ID+"/json", &inspect); err != nil {
+					return nodeContainer{}, err
+				}
+				return nodeContainer{id: c.ID, memLimit: inspect.HostConfig.Memory, found: time.Now()}, nil
 			}
 		}
 	}
-	if id == "" {
-		return containerUsage{}, fmt.Errorf("no container has the address of %s (%v)", nodeHost(node), addrs)
-	}
+	return nodeContainer{}, fmt.Errorf("no container has the address of %s (%v)", host, addrs)
+}
 
+// usage reads the CPU and memory of a container.
+func (d *dockerReader) usage(ctx context.Context, c nodeContainer) (containerUsage, error) {
 	var stats struct {
 		Read     time.Time `json:"read"`
 		CPUStats struct {
@@ -274,29 +349,24 @@ func (d *dockerReader) read(ctx context.Context, node string) (containerUsage, e
 			Stats map[string]float64 `json:"stats"`
 		} `json:"memory_stats"`
 	}
-	if err := d.get(ctx, "/containers/"+id+"/stats?stream=false&one-shot=true", &stats); err != nil {
+	if err := d.get(ctx, "/containers/"+c.id+"/stats?stream=false&one-shot=true", &stats); err != nil {
 		return containerUsage{}, err
 	}
-	var inspect struct {
-		HostConfig struct {
-			Memory float64 `json:"Memory"` // 0: no limit
-		} `json:"HostConfig"`
+	// A stopped container still answers, with no reading time.
+	if stats.Read.IsZero() {
+		return containerUsage{}, fmt.Errorf("container %.12s is not running", c.id)
 	}
-	if err := d.get(ctx, "/containers/"+id+"/json", &inspect); err != nil {
-		return containerUsage{}, err
-	}
-
 	// The working set, as Kubernetes counts it: the page cache the kernel can drop is left out (cgroup v2, then v1).
 	inactive := stats.MemoryStats.Stats["inactive_file"]
 	if v, ok := stats.MemoryStats.Stats["total_inactive_file"]; ok {
 		inactive = v
 	}
-	u := containerUsage{Mem: max(stats.MemoryStats.Usage-inactive, 0), MemLimit: inspect.HostConfig.Memory}
+	u := containerUsage{Mem: max(stats.MemoryStats.Usage-inactive, 0), MemLimit: c.memLimit}
 
 	now := cpuReading{usage: stats.CPUStats.CPUUsage.TotalUsage, at: stats.Read}
 	d.mu.Lock()
-	prev, ok := d.prev[id]
-	d.prev[id] = now
+	prev, ok := d.prev[c.id]
+	d.prev[c.id] = now
 	d.mu.Unlock()
 	elapsed := now.at.Sub(prev.at)
 	if !ok || elapsed <= 0 || now.usage < prev.usage {

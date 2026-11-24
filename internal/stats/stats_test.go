@@ -54,6 +54,7 @@ type fakeNode struct {
 	state int // Raft state of /debug: 1 leader, 4 follower
 	// pending_write_batches and overloaded_requests_per_second of /stats.json.
 	pending, overloaded float64
+	noMetrics           bool // /metrics.json fails
 	down                bool
 	key                 string
 	calls               int
@@ -76,6 +77,10 @@ func (f *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/debug":
 		_ = json.NewEncoder(w).Encode(map[string]any{"state": f.state, "version": "30.2"})
 	case "/metrics.json":
+		if f.noMetrics {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"system_cpu_active_percentage": f.cpu, "typesense_memory_active_bytes": "100", "system_memory_total_bytes": "1000",
 			"system_disk_used_bytes": "10", "system_disk_total_bytes": "100",

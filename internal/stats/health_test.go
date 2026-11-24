@@ -145,3 +145,40 @@ func TestLatencyAgainstItsMedian(t *testing.T) {
 		t.Errorf("under the floor: %v", got.Reasons)
 	}
 }
+
+func TestHealthWaitsForEveryNodeBeforeTheQuorum(t *testing.T) {
+	c, _ := newTestCollector(t, searching(4, "20"), searching(1, "20"), searching(4, "20"))
+	// Only the first node read: right after Galley starts.
+	c.sampleNode(context.Background(), c.clusters[0], c.clusters[0].Nodes[0], true)
+
+	h := health(t, c)
+	for _, r := range h.Reasons {
+		if strings.Contains(r, "quorum") || strings.Contains(r, "leader") {
+			t.Errorf("reason before every node is read: %s", r)
+		}
+	}
+	if h.Nodes[1].Status != StatusUnknown {
+		t.Errorf("node not read: %s", h.Nodes[1].Status)
+	}
+}
+
+func TestHealthForgetsWhatItCanNoLongerRead(t *testing.T) {
+	n := searching(1, "95")
+	c, now := newTestCollector(t, n)
+	ctx := context.Background()
+	c.sample(ctx)
+	if h := health(t, c); h.Alerts["cpu"] != StatusCritical {
+		t.Fatalf("cpu alert: %v", h.Alerts)
+	}
+	// /metrics.json now fails; the next metrics tick is three samples later.
+	n.mu.Lock()
+	n.noMetrics = true
+	n.mu.Unlock()
+	for i := 0; i < metricsEvery; i++ {
+		*now = now.Add(statsInterval)
+		c.sample(ctx)
+	}
+	if h := health(t, c); h.Alerts["cpu"] != "" || h.Nodes[0].CPU != 0 {
+		t.Errorf("stale cpu alert: %v, cpu %v", h.Alerts, h.Nodes[0].CPU)
+	}
+}
