@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+	import Breakable from './Breakable.svelte';
 	import { axisTime } from './format';
 
 	let {
@@ -129,24 +130,26 @@
 
 	const tip = $derived(hover === null ? null : points[hover]);
 	const tipLeft = $derived(hover === null ? 0 : x(hover));
+	// The tooltip goes on the wider side of the cursor, and never past the chart: long node names wrap.
+	const tipRoom = $derived(Math.min(448, Math.max(tipLeft, width - tipLeft) - 12));
 </script>
 
-<figure class="grid gap-2" aria-label={label}>
+<figure class="grid min-w-0 grid-cols-1 gap-2" aria-label={label}>
 	{#if series.length > 1}
 		<figcaption class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
 			{#each series as s, si (s.label)}
 				<button
 					type="button"
-					class="flex items-center gap-1.5 rounded-sm transition-opacity hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {faded(si) ? 'opacity-40' : ''} {focus === si ? 'text-foreground' : ''}"
+					class="flex max-w-full min-w-0 items-start gap-1.5 rounded-sm text-left transition-opacity hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {faded(si) ? 'opacity-40' : ''} {focus === si ? 'text-foreground' : ''}"
 					aria-pressed={focus === si}
 					title={focus === si ? 'Show every series' : `Put ${s.label} forward`}
 					onclick={() => (focused = focus === si ? null : si)}
 				>
 					{#if s.dashed}
-						<span class="inline-block w-3 border-t-2 border-dashed" style="border-color: {s.color}"></span>
+						<span class="mt-2 inline-block w-3 shrink-0 border-t-2 border-dashed" style="border-color: {s.color}"></span>
 					{:else}
-						<span class="inline-block size-2.5 rounded-sm" style="background: {s.color}"></span>
-					{/if}{s.label}
+						<span class="mt-1 inline-block size-2.5 shrink-0 rounded-sm" style="background: {s.color}"></span>
+					{/if}<span class="min-w-0"><Breakable text={s.label} /></span>
 				</button>
 			{/each}
 		</figcaption>
@@ -213,16 +216,16 @@
 
 			{#if tip}
 				<div
-					class="pointer-events-none absolute top-0 z-10 grid min-w-40 gap-1 rounded-md border bg-popover px-3 py-2 text-xs shadow-md"
-					style="left: {tipLeft}px; transform: translateX({tipLeft > width / 2 ? 'calc(-100% - 12px)' : '12px'})"
+					class="pointer-events-none absolute top-0 z-10 grid grid-cols-1 gap-1 rounded-md border bg-popover px-3 py-2 text-xs shadow-md"
+					style="{tipLeft > width / 2 ? `right: ${width - tipLeft + 12}px` : `left: ${tipLeft + 12}px`}; max-width: {tipRoom}px; min-width: min(10rem, {tipRoom}px)"
 				>
 					<div class="font-medium">{rangeLabel(tip.t)}</div>
 					{#each series as s, si (s.label)}
 						<div class="flex items-center justify-between gap-4 {s.dashed ? 'border-t pt-1' : ''} {focus === si ? 'font-medium' : ''}">
-							<span class="flex items-center gap-1.5 text-muted-foreground">
-								<span class="inline-block size-2 rounded-sm" style="background: {s.color}"></span>{s.label}
+							<span class="flex min-w-0 items-start gap-1.5 text-muted-foreground">
+								<span class="mt-1 inline-block size-2 shrink-0 rounded-sm" style="background: {s.color}"></span><span class="min-w-0"><Breakable text={s.label} /></span>
 							</span>
-							<span class="tabular-nums">{tip.values[si] === null ? '–' : format(tip.values[si] ?? 0)}</span>
+							<span class="shrink-0 tabular-nums">{tip.values[si] === null ? '–' : format(tip.values[si] ?? 0)}</span>
 						</div>
 					{/each}
 					{#if kind === 'bars' && series.length > 1}

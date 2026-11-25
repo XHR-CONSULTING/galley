@@ -4,6 +4,7 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { clusterHealth, errorMessage, statistics, type ClusterHealth, type HealthStatus, type NodeHealth, type NodePoint, type Statistics } from './api.js';
 	import { bytes, cores, fixed, nodeName as host } from './format.js';
+	import Breakable from './Breakable.svelte';
 	import Meter from './Meter.svelte';
 	import { average, highest, opsOf, searchLatencyOf, total } from './nodestats.js';
 	import Sparkline, { type Tone } from './Sparkline.svelte';
@@ -98,7 +99,7 @@
 				<span class="flex h-7 items-center text-2xs text-faint">Collecting the last hour…</span>
 			{/if}
 		{/if}
-		<span class="truncate text-2xs text-faint" title={sub}>{sub}</span>
+		<span class="text-2xs text-faint"><Breakable text={sub} /></span>
 	</div>
 {/snippet}
 
@@ -113,13 +114,13 @@
 	{@const h = health}
 	{@const t = h.thresholds}
 	<section class="rounded-lg border bg-card" aria-label="Cluster health">
-		<header class="grid gap-2 border-b px-4 py-3">
+		<header class="grid grid-cols-1 gap-2 border-b px-4 py-3">
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 				{@render dot(h.status)}
 				<h2 class={cn('text-sm font-semibold', STATUS[h.status].text)}>{STATUS[h.status].label}</h2>
 				<span class={cn('text-sm tabular-nums', h.up < h.total && 'font-medium text-destructive')}>{h.up}/{h.total} nodes</span>
 				{#if h.total > 1}
-					<span class="text-xs text-muted-foreground">{h.leader ? `leader ${host(h.leader)}` : 'no leader'}</span>
+					<span class="min-w-0 text-xs text-muted-foreground">{#if h.leader}leader <Breakable text={host(h.leader)} />{:else}no leader{/if}</span>
 				{/if}
 			</div>
 			{#if h.reasons.length}
@@ -128,7 +129,7 @@
 				</ul>
 			{/if}
 		</header>
-		<div class="grid gap-x-6 gap-y-4 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+		<div class="grid grid-cols-1 gap-x-6 gap-y-4 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
 			{@render figure(
 				'CPU',
 				fmtPct(h.cpu),
@@ -164,12 +165,12 @@
 {/if}
 
 {#snippet nodeCard(n: NodeHealth, t: ClusterHealth['thresholds'])}
-	<li class={cn('grid content-start gap-4 rounded-lg border bg-card p-4', n.status === 'critical' && 'border-destructive/50', n.status === 'warning' && 'border-warning/50')}>
-		<div class="grid gap-1">
-			<div class="flex items-center justify-between gap-2">
-				<span class="flex min-w-0 items-center gap-2">
-					{@render dot(n.status, 'size-2')}
-					<span class="truncate font-mono text-xs font-medium" title={n.url}>{host(n.url)}</span>
+	<li class={cn('grid min-w-0 grid-cols-1 content-start gap-4 rounded-lg border bg-card p-4', n.status === 'critical' && 'border-destructive/50', n.status === 'warning' && 'border-warning/50')}>
+		<div class="grid grid-cols-1 gap-1">
+			<div class="flex min-w-0 items-start justify-between gap-2">
+				<span class="flex min-w-0 items-start gap-2">
+					<span class="mt-1">{@render dot(n.status, 'size-2')}</span>
+					<span class="min-w-0 font-mono text-xs leading-5 font-medium" title={n.url}><Breakable text={host(n.url)} /></span>
 				</span>
 				<span class="flex shrink-0 items-center gap-2 text-xs">
 					{#if n.role}<span class={cn('rounded px-1.5 py-0.5', n.role === 'leader' ? 'bg-primary/12 text-primary' : 'bg-muted text-muted-foreground')}>{n.role}</span>{/if}
@@ -179,7 +180,7 @@
 			{#each n.reasons as r (r)}<p class={cn('text-xs', STATUS[n.status].text)}>{r}</p>{/each}
 		</div>
 		{#if n.reachable}
-			<div class="grid gap-4">
+			<div class="grid grid-cols-1 gap-4">
 				{@render figure(
 					'CPU',
 					fmtPct(n.cpu),
