@@ -395,7 +395,7 @@
 						<Table.Row><Table.Head>Collection</Table.Head><Table.Head>Operation</Table.Head><Table.Head class="text-right">Requests</Table.Head></Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each topCollections as c (c.op + c.collection)}
+						{#each topCollections as c (`${c.op}/${c.collection}`)}
 							<Table.Row>
 								<Table.Cell class="max-w-64 truncate font-mono text-xs">{c.collection}</Table.Cell>
 								<Table.Cell class="text-muted-foreground">{OP_LABELS[c.op] ?? c.op}</Table.Cell>
