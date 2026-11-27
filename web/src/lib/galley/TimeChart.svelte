@@ -12,7 +12,7 @@
 
 <script lang="ts">
 	import Breakable from './Breakable.svelte';
-	import { axisTime } from './format';
+	import { axisRange, axisTime } from './format';
 
 	let {
 		points,
@@ -77,12 +77,7 @@
 	});
 
 	const spanDays = $derived(points.length ? (points[points.length - 1].t - points[0].t) / 86400 : 0);
-	const timeLabel = (t: number, long = false) => axisTime(t, step, spanDays, long);
-
-	function rangeLabel(t: number): string {
-		// A day is its own range: no end to add.
-		return step > 60 && step < 86400 ? `${timeLabel(t, true)} – ${timeLabel(t + step).split(' ').pop()}` : timeLabel(t, true);
-	}
+	const timeLabel = (t: number) => axisTime(t, step, spanDays);
 
 	// Stacked bars: one rect per series per point, a 2 px gap between segments.
 	const bars = $derived.by(() => {
@@ -107,16 +102,13 @@
 	const lines = $derived.by(() => {
 		if (kind !== 'line') return [];
 		return series.map((s, si) => {
+			const has = (i: number) => points[i]?.values[si] != null;
 			let d = '';
 			points.forEach((p, i) => {
-				const v = p.values[si];
-				if (v === null || v === undefined) return;
-				const prev = points[i - 1]?.values[si];
-				const next = points[i + 1]?.values[si];
-				const pen = prev !== null && prev !== undefined;
-				d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+				if (!has(i)) return;
+				d += `${has(i - 1) ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.values[si]!).toFixed(1)}`;
 				// A point between two gaps: a zero-length segment, drawn as a dot by the round cap.
-				if (!pen && (next === null || next === undefined)) d += 'l0,0';
+				if (!has(i - 1) && !has(i + 1)) d += 'l0,0';
 			});
 			return { d, color: s.color, dashed: s.dashed, si };
 		})
@@ -125,15 +117,28 @@
 	});
 
 	function move(e: PointerEvent) {
-		// The plot rect already starts at pad.left.
-		pointerX = e.clientX - (e.currentTarget as SVGElement).getBoundingClientRect().left;
+		// The plot rect already starts at pad.left. A touch drag goes on past its edges: it stays on the first or last column.
+		const px = e.clientX - (e.currentTarget as SVGElement).getBoundingClientRect().left;
+		pointerX = Math.min(Math.max(px, 0), plotW - 0.5);
 	}
+	// A touch leaves the tooltip open; a pointer that can hover closes it on its way out.
+	function leave(e: PointerEvent) {
+		if (e.pointerType !== 'touch') pointerX = null;
+	}
+	// While the tooltip is open, a tap anywhere else closes it.
 	let plot = $state<SVGRectElement>();
-	function tapElsewhere(e: PointerEvent) {
-		if (e.target !== plot) pointerX = null;
-	}
+	const open = $derived(pointerX !== null);
+	$effect(() => {
+		if (!open) return;
+		const close = (e: PointerEvent) => {
+			if (e.target !== plot) pointerX = null;
+		};
+		// On capture, so that a control stopping the event still closes the tooltip.
+		window.addEventListener('pointerdown', close, true);
+		return () => window.removeEventListener('pointerdown', close, true);
+	});
 	const hover = $derived.by(() => {
-		if (pointerX === null || !band) return null;
+		if (pointerX === null) return null;
 		const i = Math.floor(pointerX / band);
 		return i >= 0 && i < points.length ? i : null;
 	});
@@ -143,8 +148,6 @@
 	// The tooltip goes on the wider side of the cursor, and never past the chart: long node names wrap.
 	const tipRoom = $derived(Math.min(448, Math.max(tipLeft, width - tipLeft) - 12));
 </script>
-
-<svelte:window onpointerdown={tapElsewhere} />
 
 <figure class="grid min-w-0 grid-cols-1 gap-2" aria-label={label}>
 	{#if series.length > 1}
@@ -227,9 +230,7 @@
 					style="touch-action: pan-y"
 					onpointerdown={move}
 					onpointermove={move}
-					onpointerleave={(e) => {
-						if (e.pointerType !== 'touch') pointerX = null;
-					}}
+					onpointerleave={leave}
 					onpointercancel={() => (pointerX = null)}
 				/>
 			</svg>
@@ -239,7 +240,7 @@
 					class="pointer-events-none absolute top-0 z-10 grid grid-cols-1 gap-1 rounded-md border bg-popover px-3 py-2 text-xs shadow-md"
 					style="{tipLeft > width / 2 ? `right: ${width - tipLeft + 12}px` : `left: ${tipLeft + 12}px`}; max-width: {tipRoom}px; min-width: min(10rem, {tipRoom}px)"
 				>
-					<div class="font-medium">{rangeLabel(tip.t)}</div>
+					<div class="font-medium">{axisRange(tip.t, step, spanDays)}</div>
 					{#each series as s, si (s.label)}
 						<div class="flex items-center justify-between gap-4 {s.dashed ? 'border-t pt-1' : ''} {focus === si ? 'font-medium' : ''}">
 							<span class="flex min-w-0 items-start gap-1.5 text-muted-foreground">

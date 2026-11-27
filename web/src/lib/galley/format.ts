@@ -75,8 +75,16 @@ export function axisTime(t: number, step: number, spanDays: number, long = false
 	const d = new Date(t * 1000);
 	const day = d.toLocaleDateString('en', { month: 'short', day: 'numeric', ...(long && step >= 86400 ? { year: 'numeric' } : {}) });
 	if (step >= 86400) return day;
-	const hm = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false });
+	const hm = d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 	return long || spanDays >= 1 ? `${day} ${hm}` : hm;
+}
+
+/** Time span of a chart point, for its tooltip: Nov 26 12:55 – 13:00; the start alone for a minute or a day. */
+export function axisRange(t: number, step: number, spanDays: number): string {
+	const start = axisTime(t, step, spanDays, true);
+	if (step <= 60 || step >= 86400) return start;
+	const end = new Date((t + step) * 1000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+	return `${start} – ${end}`;
 }
 
 /** The name of a Typesense node: its host, without the default port. */
