@@ -36,7 +36,8 @@
 	} = $props();
 
 	let width = $state(0);
-	let hover = $state<number | null>(null);
+	// Where the pointer is in the plot; the column under it follows new data and a new width.
+	let pointerX = $state<number | null>(null);
 	// Series put forward from the legend, the others fade; null shows them all alike.
 	let focused = $state<number | null>(null);
 	const focus = $derived(focused !== null && focused < series.length ? focused : null);
@@ -79,7 +80,8 @@
 	const timeLabel = (t: number, long = false) => axisTime(t, step, spanDays, long);
 
 	function rangeLabel(t: number): string {
-		return step > 60 ? `${timeLabel(t, true)} – ${timeLabel(t + step).split(' ').pop()}` : timeLabel(t, true);
+		// A day is its own range: no end to add.
+		return step > 60 && step < 86400 ? `${timeLabel(t, true)} – ${timeLabel(t + step).split(' ').pop()}` : timeLabel(t, true);
 	}
 
 	// Stacked bars: one rect per series per point, a 2 px gap between segments.
@@ -106,15 +108,15 @@
 		if (kind !== 'line') return [];
 		return series.map((s, si) => {
 			let d = '';
-			let pen = false;
 			points.forEach((p, i) => {
 				const v = p.values[si];
-				if (v === null || v === undefined) {
-					pen = false;
-					return;
-				}
+				if (v === null || v === undefined) return;
+				const prev = points[i - 1]?.values[si];
+				const next = points[i + 1]?.values[si];
+				const pen = prev !== null && prev !== undefined;
 				d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-				pen = true;
+				// A point between two gaps: a zero-length segment, drawn as a dot by the round cap.
+				if (!pen && (next === null || next === undefined)) d += 'l0,0';
 			});
 			return { d, color: s.color, dashed: s.dashed, si };
 		})
@@ -123,16 +125,26 @@
 	});
 
 	function move(e: PointerEvent) {
-		const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
-		const i = Math.floor((e.clientX - rect.left - pad.left) / band);
-		hover = i >= 0 && i < points.length ? i : null;
+		// The plot rect already starts at pad.left.
+		pointerX = e.clientX - (e.currentTarget as SVGElement).getBoundingClientRect().left;
 	}
+	let plot = $state<SVGRectElement>();
+	function tapElsewhere(e: PointerEvent) {
+		if (e.target !== plot) pointerX = null;
+	}
+	const hover = $derived.by(() => {
+		if (pointerX === null || !band) return null;
+		const i = Math.floor(pointerX / band);
+		return i >= 0 && i < points.length ? i : null;
+	});
 
 	const tip = $derived(hover === null ? null : points[hover]);
 	const tipLeft = $derived(hover === null ? 0 : x(hover));
 	// The tooltip goes on the wider side of the cursor, and never past the chart: long node names wrap.
 	const tipRoom = $derived(Math.min(448, Math.max(tipLeft, width - tipLeft) - 12));
 </script>
+
+<svelte:window onpointerdown={tapElsewhere} />
 
 <figure class="grid min-w-0 grid-cols-1 gap-2" aria-label={label}>
 	{#if series.length > 1}
@@ -202,15 +214,23 @@
 					{/each}
 				{/if}
 
+				<!-- On a touch screen: a tap shows the tooltip, a sideways drag moves it, the page still scrolls up and down,
+				     and the tooltip stays once the finger is lifted, until a tap elsewhere. -->
 				<rect
+					bind:this={plot}
 					x={pad.left}
 					y={pad.top}
 					width={plotW}
 					height={plotH}
 					fill="transparent"
 					role="presentation"
+					style="touch-action: pan-y"
+					onpointerdown={move}
 					onpointermove={move}
-					onpointerleave={() => (hover = null)}
+					onpointerleave={(e) => {
+						if (e.pointerType !== 'touch') pointerX = null;
+					}}
+					onpointercancel={() => (pointerX = null)}
 				/>
 			</svg>
 
