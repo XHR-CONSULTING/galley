@@ -112,10 +112,8 @@
 				{#each clusters.list as c (c.id)}
 					<Command.Item value="cluster {c.name}" keywords={[c.env, 'switch']} onSelect={() => run(() => goto(`/c/${c.id}`))}>
 						<Server />
-						<span>{c.name}</span>
-						<Command.Shortcut class="inline-flex items-center gap-1.5 tracking-normal text-faint">
-							<span class={cn('size-1.5 rounded-full', envStyles[c.env]?.dot)}></span>{c.env}
-						</Command.Shortcut>
+						<span>{c.name}<span class="sr-only"> ({c.env})</span></span>
+						<span class={cn('ml-auto size-1.5 rounded-full', envStyles[c.env]?.dot)} title={c.env} aria-hidden="true"></span>
 					</Command.Item>
 				{/each}
 			</Command.Group>
