@@ -128,3 +128,45 @@ func TestFromEnvErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestFeaturesAndManaged(t *testing.T) {
+	env := map[string]string{
+		"GALLEY_SESSION_SECRET":             strings.Repeat("s", 32),
+		"GALLEY_CLUSTERS":                   "local",
+		"GALLEY_CLUSTER_LOCAL_URL":          "http://localhost:8108",
+		"GALLEY_CLUSTER_LOCAL_API_KEY":      "k",
+		"GALLEY_DISABLED_FEATURES":          "stemming, scoped_keys",
+		"GALLEY_ACTIVITY_RETENTION_DAYS":    "30",
+		"GALLEY_CLUSTER_LOCAL_MANAGED":      "synonyms,presets",
+		"GALLEY_CLUSTER_LOCAL_MANAGED_NOTE": "Rebuilt by the indexer",
+	}
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	cfg, err := FromEnv(lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Enabled("stemming") || cfg.Enabled("scoped_keys") || !cfg.Enabled("analytics_fixes") || cfg.ActivityRetentionDays != 30 {
+		t.Errorf("features: %v, retention %d", cfg.DisabledFeatures, cfg.ActivityRetentionDays)
+	}
+	// The activity log keeps its files in the data directory.
+	if cfg.Enabled("activity") {
+		t.Error("activity without a data directory")
+	}
+	cfg.DataDir = t.TempDir()
+	if !cfg.Enabled("activity") {
+		t.Error("activity with a data directory")
+	}
+	if c := cfg.Clusters[0]; strings.Join(c.Managed, ",") != "synonyms,presets" || c.ManagedNote != "Rebuilt by the indexer" {
+		t.Errorf("cluster: %+v", c)
+	}
+
+	env["GALLEY_DISABLED_FEATURES"] = "nope"
+	if _, err := FromEnv(lookup); err == nil || !strings.Contains(err.Error(), "unknown feature") {
+		t.Errorf("unknown feature: %v", err)
+	}
+	env["GALLEY_DISABLED_FEATURES"] = ""
+	env["GALLEY_CLUSTER_LOCAL_MANAGED"] = "aliases"
+	if _, err := FromEnv(lookup); err == nil || !strings.Contains(err.Error(), "unknown resource") {
+		t.Errorf("unknown managed resource: %v", err)
+	}
+}

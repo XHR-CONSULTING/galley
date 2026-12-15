@@ -11,6 +11,9 @@ import KeyRound from '@lucide/svelte/icons/key-round';
 import ChartLine from '@lucide/svelte/icons/chart-line';
 import ChartColumn from '@lucide/svelte/icons/chart-column';
 import Activity from '@lucide/svelte/icons/activity';
+import History from '@lucide/svelte/icons/history';
+import SpellCheck from '@lucide/svelte/icons/spell-check';
+import { clusters } from './clusters.svelte';
 
 export type NavItem = {
 	/** Path segment under /c/<cluster>, '' for the overview. */
@@ -19,7 +22,11 @@ export type NavItem = {
 	icon: Component;
 	/** Second key of the "g <key>" shortcut. */
 	key: string;
+	/** Whether the page is shown on this cluster, always when absent. */
+	shown?: (cluster: string) => boolean;
 };
+
+const canReadStats = (cluster: string) => clusters.can(cluster, 'stats.json:list');
 
 export type NavGroup = { label: string; items: NavItem[] };
 
@@ -40,6 +47,7 @@ const RELEVANCE: NavGroup = {
 		{ segment: 'curations', label: 'Curations', icon: Pin, key: 'u' },
 		{ segment: 'stopwords', label: 'Stopwords', icon: TextQuote, key: 'w' },
 		{ segment: 'presets', label: 'Presets', icon: Bookmark, key: 'p' },
+		{ segment: 'stemming', label: 'Stemming', icon: SpellCheck, key: 'm', shown: () => clusters.feature('stemming') },
 		{ segment: 'analytics', label: 'Analytics', icon: ChartLine, key: 'y' }
 	]
 };
@@ -47,20 +55,19 @@ const RELEVANCE: NavGroup = {
 const ADMIN: NavGroup = {
 	label: 'Administration',
 	items: [
-		{ segment: 'statistics', label: 'Statistics', icon: ChartColumn, key: 't' },
-		{ segment: 'search-proxy', label: 'Search proxy', icon: Activity, key: 'r' },
-		{ segment: 'access', label: 'Access', icon: KeyRound, key: 'k' }
+		{ segment: 'statistics', label: 'Statistics', icon: ChartColumn, key: 't', shown: canReadStats },
+		// Only when Galley reads a search proxy for this cluster.
+		{ segment: 'search-proxy', label: 'Search proxy', icon: Activity, key: 'r', shown: (c) => canReadStats(c) && !!clusters.get(c)?.search_proxy },
+		{ segment: 'activity', label: 'Activity', icon: History, key: 'v', shown: (c) => canReadStats(c) && clusters.feature('activity') },
+		{ segment: 'access', label: 'Access', icon: KeyRound, key: 'k', shown: (c) => clusters.can(c, 'keys:list') }
 	]
 };
 
-/**
- * The navigation of a cluster; Statistics only for keys that may read them, Search proxy too and only when Galley
- * reads one, Access for keys that may list keys.
- */
-export function navGroups(canManageKeys: boolean, canReadStats = true, hasSearchProxy = false): NavGroup[] {
-	const shown: Record<string, boolean> = { statistics: canReadStats, 'search-proxy': canReadStats && hasSearchProxy, access: canManageKeys };
-	const admin = { ...ADMIN, items: ADMIN.items.filter((i) => shown[i.segment] ?? true) };
-	return admin.items.length ? [WORKSPACE, RELEVANCE, admin] : [WORKSPACE, RELEVANCE];
+/** The navigation of a cluster for the signed-in key, without the pages it cannot use and the groups left empty. */
+export function navGroups(cluster: string): NavGroup[] {
+	return [WORKSPACE, RELEVANCE, ADMIN]
+		.map((g) => ({ ...g, items: g.items.filter((i) => i.shown?.(cluster) ?? true) }))
+		.filter((g) => g.items.length > 0);
 }
 
 /** Display name of a path segment, for breadcrumbs. */

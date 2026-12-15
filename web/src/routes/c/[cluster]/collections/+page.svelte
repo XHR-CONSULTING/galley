@@ -30,6 +30,11 @@
 	import PageHeader from '#lib/galley/PageHeader.svelte';
 	import EmptyState from '#lib/galley/EmptyState.svelte';
 	import CollectionForm from '#lib/galley/CollectionForm.svelte';
+	import SchemaFromFile from '#lib/galley/SchemaFromFile.svelte';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { forImport, type Doc } from '#lib/galley/infer.js';
+	import type { Field } from '#lib/galley/api.js';
 	import { cn } from '#lib/utils.js';
 
 	type SortKey = 'name' | 'num_documents' | 'fields' | 'created_at';
@@ -48,6 +53,19 @@
 	let creating = $state(false);
 	let schema = $state('');
 	let cloneOf = $state('');
+	// Documents read from a file to detect the schema, imported after the creation when importSample is set.
+	// Raw: replaced whole, never mutated, and possibly large, so not worth a deep proxy.
+	let sample = $state.raw<Doc[]>([]);
+	let importSample = $state(true);
+	let formKey = $state(0);
+	const fromFile = $derived(clusters.feature('schema_from_file') && !cloneOf);
+
+	function detected(s: Record<string, unknown>, docs: Doc[]) {
+		schema = JSON.stringify(s, null, 2);
+		sample = docs;
+		// The form reads the schema when it mounts.
+		formKey++;
+	}
 
 	const writable = $derived(clusters.isWritable(cluster, 'collections:create'));
 	const deletable = $derived(clusters.isWritable(cluster, 'collections:delete'));
@@ -68,6 +86,8 @@
 
 	function openCreate() {
 		cloneOf = '';
+		sample = [];
+		importSample = true;
 		const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 		schema = JSON.stringify(
 			{
@@ -89,16 +109,34 @@
 
 	async function create() {
 		creating = true;
+		let created: Collection;
 		try {
-			const created = await ts<Collection>(cluster, '/collections', { method: 'POST', body: schema });
-			toast.success(`Collection ${created.name} created`);
-			createOpen = false;
-			await goto(collectionHref(cluster, created.name));
+			created = await ts<Collection>(cluster, '/collections', { method: 'POST', body: schema });
 		} catch (e) {
 			toast.error(errorMessage(e));
-		} finally {
 			creating = false;
+			return;
 		}
+		toast.success(`Collection ${created.name} created`);
+		// The collection exists from here: an import failure is reported, never left in the creation dialog.
+		if (fromFile && importSample && sample.length) {
+			try {
+				const raw = await ts<unknown>(cluster, `/collections/${encodeURIComponent(created.name)}/documents/import?action=create`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'text/plain' },
+					body: forImport(sample, (JSON.parse(schema) as { fields?: Field[] }).fields ?? [])
+				});
+				const lines = typeof raw === 'string' ? raw.split('\n').filter(Boolean) : [JSON.stringify(raw)];
+				const failed = lines.filter((l) => !l.includes('"success":true')).length;
+				if (failed) toast.warning(`${lines.length - failed} documents imported, ${failed} refused: see the import dialog of the collection to retry`);
+				else toast.success(`${lines.length} documents imported`);
+			} catch (e) {
+				toast.error(`The documents were not imported: ${errorMessage(e)}. Import them from the collection.`);
+			}
+		}
+		creating = false;
+		createOpen = false;
+		await goto(collectionHref(cluster, created.name));
 	}
 
 	async function load() {
@@ -303,7 +341,13 @@
 				{/if}
 			</Dialog.Description>
 		</Dialog.Header>
-		{#if createOpen}<CollectionForm bind:value={schema} />{/if}
+		{#if createOpen && fromFile}
+			<SchemaFromFile ondetect={detected} />
+			{#if sample.length}
+				<Label class="flex items-center gap-2 font-normal"><Checkbox bind:checked={importSample} /> Import the {sample.length} documents once the collection is created</Label>
+			{/if}
+		{/if}
+		{#if createOpen}{#key formKey}<CollectionForm bind:value={schema} />{/key}{/if}
 		{#if schemaError}<p class="text-xs text-destructive">{schemaError}</p>{/if}
 		<Dialog.Footer>
 			<Button variant="outline" onclick={() => (createOpen = false)}>Cancel</Button>

@@ -27,14 +27,16 @@ Galley is a web interface for Typesense: browse collections, search and fix docu
 | Page | What it is for |
 |---|---|
 | **Overview** | Is the cluster healthy right now? Nodes up, Raft leader and followers, CPU of each core, memory, disk, searches per second, latency |
-| **Collections** | Create a collection from a form or a JSON schema, duplicate one, add or drop fields, delete |
-| **Documents** | Search a collection with every facet, open a document, edit it, delete it, import and export JSONL |
-| **Search Lab** | Try a search with any parameter and see the request, the matching `curl` command and the raw response. Handy to debug a query before putting it in code |
+| **Collections** | Create a collection from a form, a JSON schema or a sample file (JSONL, JSON, CSV: the types are detected), duplicate one, add or drop fields, delete |
+| **Documents** | Search a collection with every facet, open a document, edit it, delete it or every document matching a filter, import and export JSONL |
+| **Search Lab** | Try a search with any parameter and see the request, the matching `curl` command and the raw response, then save it as a preset. Handy to debug a query before putting it in code |
 | **Aliases** | Point an alias at a new collection (with a document-count check before switching), the usual way to reindex without downtime |
 | **Synonyms, Curations, Stopwords, Presets** | Tune relevance: synonyms, pinned or hidden results for a query, words to ignore, saved search parameters |
-| **Analytics** | Typesense's own analytics rules: popular queries, queries with no results, counters |
+| **Stemming** | Dictionaries mapping irregular words to their root (`mice` → `mouse`), for the fields that set `stem_dictionary` |
+| **Analytics** | Typesense's own analytics rules: popular queries, queries with no results, counters. Fix a search without results from its row: add a synonym or pin results |
 | **Statistics** | History of requests, indexing, latency, CPU and memory per node, over any date range (Typesense keeps none; Galley records it) |
-| **Access** | Create one key per person or application, with a role per cluster, and revoke them |
+| **Activity** | Every change made through Galley and every sign-in: who, when, what, with the body of the request |
+| **Access** | Create one key per person or application, with a role per cluster, and revoke them. Generate a scoped search key in the browser |
 
 Several clusters (dev, staging, prod…) live in one Galley. The environment is always visible, a cluster can be made read-only, and destructive actions ask you to type the name of what you are deleting.
 
@@ -63,6 +65,7 @@ Several clusters (dev, staging, prod…) live in one Galley. The environment is 
 | Role | For | Can |
 |---|---|---|
 | Viewer | people | read everything: collections, documents, settings, metrics |
+| Curator | people | viewer + write synonyms, curations, stopwords, presets; no document or alias write |
 | Editor | people | viewer + write documents, aliases, synonyms, curations, stopwords |
 | Admin | people, applications | everything (`*`) |
 | Search only | applications | `documents:search`, for a front end |
@@ -168,14 +171,45 @@ Everything is set with environment variables. `<ID>` is the cluster id in upper 
 | `GALLEY_DATA_DIR` | | `/data` in the image | where statistics are stored; empty turns them off |
 | `GALLEY_STATS_RETENTION_DAYS` | | `90` | how many days of statistics are kept |
 | `GALLEY_API_PASSTHROUGH` | | | cluster id whose raw Typesense API is served under `/api` (e.g. `/api/collections`), so that scripts and tools reach Typesense at Galley's address; the caller sends its own `X-TYPESENSE-API-KEY`, and these calls are not in the audit log |
+| `GALLEY_ACTIVITY_RETENTION_DAYS` | | `90` | how many days of the activity log are kept |
+| `GALLEY_DISABLED_FEATURES` | | | optional features to turn off, comma-separated (see [Optional features](#optional-features)) |
+| `GALLEY_CLUSTER_<ID>_MANAGED` | | | what an outside process rewrites on this cluster, comma-separated: `synonyms`, `curations`, `presets`, `stopwords`, `documents` (see [Managed resources](#managed-resources)) |
+| `GALLEY_CLUSTER_<ID>_MANAGED_NOTE` | | | where they are maintained, shown with the warning, e.g. `published by the catalog indexer` |
 | `GALLEY_LISTEN` | | `0.0.0.0:8120` in the image | listen address |
 
 <details>
 <summary>Using a JSON file instead</summary>
 
-Start Galley with `-config /path/to/config.json` and it reads the file instead of the environment. `${VAR}` placeholders are replaced from the environment, so secrets can stay out of the file. See [config.example.json](config.example.json); the keys are `listen`, `session_secret`, `session_ttl`, `data_dir`, `stats_retention_days` and `clusters` (`id`, `name`, `env`, `url`, `api_key`, `read_only`, `nodes`, `search_proxy`, `kubernetes_namespace`, `kubernetes_container`, `docker_socket`).
+Start Galley with `-config /path/to/config.json` and it reads the file instead of the environment. `${VAR}` placeholders are replaced from the environment, so secrets can stay out of the file. See [config.example.json](config.example.json); the keys are `listen`, `session_secret`, `session_ttl`, `data_dir`, `stats_retention_days`, `activity_retention_days`, `disabled_features`, `api_passthrough` and `clusters` (`id`, `name`, `env`, `url`, `api_key`, `read_only`, `nodes`, `search_proxy`, `kubernetes_namespace`, `kubernetes_container`, `docker_socket`, `managed`, `managed_note`).
 
 </details>
+
+### Optional features
+
+Every feature is on by default. List the ones you do not want in `GALLEY_DISABLED_FEATURES`, e.g. `GALLEY_DISABLED_FEATURES=delete_by_filter,scoped_keys`:
+
+| Feature | What it adds |
+|---|---|
+| `activity` | the Activity page, the log of every change made through Galley (needs `GALLEY_DATA_DIR`) |
+| `analytics_fixes` | *Add synonym* and *Pin results* on each search without results, in Analytics |
+| `save_preset` | *Save as preset* in the Search Lab |
+| `delete_by_filter` | *Delete these N* under the documents of a collection, when a filter is set. Galley refuses the call when it is off |
+| `scoped_keys` | *Scoped search key* in Access: a key derived in the browser from a search key, with an embedded filter, expiry or cap on hits |
+| `schema_from_file` | *Start from a file* when creating a collection: the fields and their types are read from a JSONL, JSON or CSV sample, and the documents imported |
+| `stemming` | the Stemming page. Galley refuses the calls when it is off |
+
+### Managed resources
+
+When an outside process rewrites part of a cluster, such as an indexer that publishes the synonyms on each rebuild, a change made in Galley does not last. Declare it, and Galley warns on these pages and in the dialogs that change them. Changing them stays possible, for a fix that cannot wait; the fix dialogs also offer to copy the change as JSON, to add it where it is maintained.
+
+```
+GALLEY_CLUSTER_PROD_MANAGED=synonyms,curations,presets
+GALLEY_CLUSTER_PROD_MANAGED_NOTE=published by the catalog indexer
+```
+
+### Activity
+
+Galley already sees every write, since it forwards them: with `GALLEY_DATA_DIR` set, it appends each one to `<data dir>/activity/<cluster>/<day>.jsonl` with who made it, the request, the status and the first 4 KB of the body (never an import's documents, nor the value of a created key), plus every sign-in. Searches and reads are not recorded, so the cost is one small file append per write. The Activity page shows it to the keys that may read the statistics (`stats.json:list`). The same lines still go to the server logs.
 
 ## Statistics
 

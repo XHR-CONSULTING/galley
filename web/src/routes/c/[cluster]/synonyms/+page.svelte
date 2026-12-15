@@ -25,6 +25,7 @@
 	import { confirmDelete } from '#lib/galley/confirm.svelte.js';
 	import { plural } from '#lib/galley/format.js';
 	import PageHeader from '#lib/galley/PageHeader.svelte';
+	import ManagedNotice from '#lib/galley/ManagedNotice.svelte';
 	import EmptyState from '#lib/galley/EmptyState.svelte';
 	import LinkCollections from '#lib/galley/LinkCollections.svelte';
 	import MasterDetail from '#lib/galley/MasterDetail.svelte';
@@ -147,6 +148,8 @@
 			{#if writable}<Button variant="outline" onclick={() => (setOpen = true)}><Plus /> New set</Button>{/if}
 		{/snippet}
 	</PageHeader>
+
+	<ManagedNotice {cluster} resource="synonyms" />
 
 	{#if error}<Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>{/if}
 

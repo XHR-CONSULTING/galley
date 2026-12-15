@@ -26,6 +26,10 @@
 	import EmptyState from '#lib/galley/EmptyState.svelte';
 	import MasterDetail from '#lib/galley/MasterDetail.svelte';
 	import DetailHeader from '#lib/galley/DetailHeader.svelte';
+	import QueryFixDialog, { type FixMode } from '#lib/galley/QueryFixDialog.svelte';
+	import Replace from '@lucide/svelte/icons/replace';
+	import Pin from '@lucide/svelte/icons/pin';
+	import type { Alias } from '#lib/galley/api.js';
 
 	type RuleType = AnalyticsRule['type'];
 
@@ -60,6 +64,38 @@
 	let eventsUser = $state('');
 	let events = $state<Record<string, unknown>[] | null>(null);
 	let eventsError = $state('');
+
+	let aliases = $state<Alias[]>([]);
+
+	// Fixing a search without results from its row: add a synonym or pin results.
+	const canFix = $derived(clusters.feature('analytics_fixes'));
+	let fix = $state<{ open: boolean; query: string; mode: FixMode; collection: string }>({ open: false, query: '', mode: 'synonym', collection: '' });
+	function openFix(query: string, mode: FixMode, collection: string) {
+		fix = { open: true, query, mode, collection };
+	}
+
+	/**
+	 * The collections people search that no rule watches: every alias, and the collections no alias points to, except
+	 * the collections the rules write into.
+	 */
+	const unwatched = $derived.by(() => {
+		if (!rules) return [];
+		const target = new Map(aliases.map((a) => [a.name, a.collection_name]));
+		const watched = new Set(rules.flatMap((r) => [r.collection, target.get(r.collection) ?? r.collection]));
+		const destinations = new Set(rules.map((r) => r.params.destination_collection).filter(Boolean));
+		const aliased = new Set(aliases.map((a) => a.collection_name));
+		const names = [
+			...aliases.map((a) => ({ name: a.name, of: a.collection_name })),
+			...collections.filter((c) => !aliased.has(c.name) && !destinations.has(c.name) && !/_(no_hits|queries)$/.test(c.name)).map((c) => ({ name: c.name, of: '' }))
+		];
+		return names.filter((n) => !watched.has(n.name) && !(n.of && watched.has(n.of))).sort((a, b) => a.name.localeCompare(b.name));
+	});
+
+	function watch(name: string) {
+		openNew();
+		onType('nohits_queries');
+		onCollection(name);
+	}
 
 	let open = $state(false);
 	let editing = $state(false);
@@ -99,10 +135,12 @@
 
 	async function load() {
 		try {
-			const [r, c] = await Promise.all([
+			const [r, c, a] = await Promise.all([
 				ts<AnalyticsRule[] | { rules: AnalyticsRule[] }>(cluster, '/analytics/rules'),
-				ts<Collection[]>(cluster, '/collections?exclude_fields=fields').catch(() => [] as Collection[])
+				ts<Collection[]>(cluster, '/collections?exclude_fields=fields').catch(() => [] as Collection[]),
+				ts<{ aliases: Alias[] }>(cluster, '/aliases').then((x) => x.aliases, () => [] as Alias[])
 			]);
+			aliases = a;
 			rules = (Array.isArray(r) ? r : r.rules).sort((a, b) => a.name.localeCompare(b.name));
 			collections = c.sort((a, b) => a.name.localeCompare(b.name));
 			error = '';
@@ -378,7 +416,7 @@
 												<Table.Head class="w-10 text-right">#</Table.Head>
 												<Table.Head>Query</Table.Head>
 												<Table.Head class="w-28 text-right">Searches</Table.Head>
-												<Table.Head class="w-10"></Table.Head>
+												<Table.Head class={canFix && selected.type === 'nohits_queries' ? 'w-56' : 'w-10'}></Table.Head>
 											</Table.Row>
 										</Table.Header>
 										<Table.Body>
@@ -387,12 +425,18 @@
 													<Table.Cell class="text-right text-xs text-faint tabular-nums">{i + 1}</Table.Cell>
 													<Table.Cell class="font-medium">{hit.document.q}</Table.Cell>
 													<Table.Cell class="text-right tabular-nums">{count(Number(hit.document.count))}</Table.Cell>
-													<Table.Cell>
+													<Table.Cell class="whitespace-nowrap">
+														<span class="flex items-center justify-end gap-1">
+														{#if canFix && selected.type === 'nohits_queries'}
+															<Button variant="ghost" size="sm" class="h-7 px-2 text-xs" onclick={() => openFix(String(hit.document.q), 'synonym', selected.collection)}><Replace class="size-3.5" /> Add synonym</Button>
+															<Button variant="ghost" size="sm" class="h-7 px-2 text-xs" onclick={() => openFix(String(hit.document.q), 'pin', selected.collection)}><Pin class="size-3.5" /> Pin results</Button>
+														{/if}
 														<a
 															href="/c/{cluster}/search?collection={encodeURIComponent(selected.collection)}"
 															class="text-faint opacity-0 group-hover:opacity-100 hover:text-foreground"
 															title="Open {selected.collection} in Search Lab"><ArrowUpRight class="size-3.5" /></a
 														>
+														</span>
 													</Table.Cell>
 												</Table.Row>
 											{/each}
@@ -455,6 +499,26 @@
 				{/if}
 			{/snippet}
 		</MasterDetail>
+
+		{#if unwatched.length}
+			<section class="rounded-lg border bg-card">
+				<header class="border-b px-4 py-3">
+					<h2 class="text-sm font-semibold">Collections no rule watches</h2>
+					<p class="text-xs text-muted-foreground">Their searches without results go unnoticed.</p>
+				</header>
+				<ul class="divide-y">
+					{#each unwatched as u (u.name)}
+						<li class="flex items-center justify-between gap-3 px-4 py-2">
+							<span class="min-w-0 truncate">
+								<span class="font-mono text-xs">{u.name}</span>
+								{#if u.of}<span class="text-2xs text-faint"> → {u.of}</span>{/if}
+							</span>
+							{#if writable}<Button variant="ghost" size="sm" onclick={() => watch(u.name)}>Track searches without results</Button>{/if}
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 	{:else if !error}
 		<div class="grid gap-6 lg:grid-cols-[17rem_1fr]"><Skeleton class="h-72" /><Skeleton class="h-72" /></div>
 	{/if}
@@ -570,3 +634,7 @@
 		</form>
 	</Dialog.Content>
 </Dialog.Root>
+
+{#if canFix}
+	<QueryFixDialog bind:open={fix.open} {cluster} collection={fix.collection} query={fix.query} mode={fix.mode} />
+{/if}

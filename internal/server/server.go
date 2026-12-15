@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/XHR-CONSULTING/galley/internal/access"
+	"github.com/XHR-CONSULTING/galley/internal/activity"
 	"github.com/XHR-CONSULTING/galley/internal/config"
 	"github.com/XHR-CONSULTING/galley/internal/stats"
 )
@@ -39,6 +40,7 @@ type Server struct {
 	resolver *resolver
 	client   *http.Client
 	stats    *stats.Collector // nil when statistics are off
+	activity *activity.Store  // nil when the activity log is off
 	logins   *loginLimiter
 }
 
@@ -59,12 +61,16 @@ type clusterView struct {
 	ExpiresAt   int64    `json:"expires_at,omitempty"`
 	// SearchProxy tells whether Galley reads the search proxy in front of the cluster.
 	SearchProxy bool `json:"search_proxy"`
+	// Managed lists what an outside process rewrites on this cluster, ManagedNote where it is maintained.
+	Managed     []string `json:"managed"`
+	ManagedNote string   `json:"managed_note,omitempty"`
 }
 
-// New builds the HTTP handler. collector may be nil: the statistics are then off.
-func New(cfg *config.Config, ui fs.FS, logger *slog.Logger, version string, collector *stats.Collector) http.Handler {
+// New builds the HTTP handler. collector may be nil: the statistics are then off. act may be nil: the activity log is
+// then off, and the writes are only in the server logs.
+func New(cfg *config.Config, ui fs.FS, logger *slog.Logger, version string, collector *stats.Collector, act *activity.Store) http.Handler {
 	s := &Server{cfg: cfg, clusters: map[string]*cluster{}, logger: logger, version: version, mux: http.NewServeMux(), aead: newCipher(cfg.SessionSecret),
-		client: &http.Client{Timeout: 10 * time.Second}, stats: collector, logins: newLoginLimiter()}
+		client: &http.Client{Timeout: 10 * time.Second}, stats: collector, activity: act, logins: newLoginLimiter()}
 	rv := &resolver{client: s.client, cache: map[[32]byte]*resolution{}}
 	for _, c := range cfg.Clusters {
 		cl := &cluster{Cluster: c}
@@ -82,6 +88,7 @@ func New(cfg *config.Config, ui fs.FS, logger *slog.Logger, version string, coll
 	s.mux.Handle("GET /api/clusters/{id}/nodes", s.authenticated(http.HandlerFunc(s.nodes)))
 	s.mux.Handle("GET /api/clusters/{id}/stats", s.authenticated(http.HandlerFunc(s.statistics)))
 	s.mux.Handle("GET /api/clusters/{id}/health", s.authenticated(http.HandlerFunc(s.health)))
+	s.mux.Handle("GET /api/clusters/{id}/activity", s.authenticated(http.HandlerFunc(s.activityLog)))
 	s.mux.Handle("/api/clusters/{id}/ts/", s.authenticated(http.HandlerFunc(s.forward)))
 	if c := s.clusters[cfg.APIPassthrough]; c != nil {
 		s.mux.Handle("/api/", newPassthrough(c.Cluster, logger))
@@ -181,11 +188,22 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	allowed, write := match(r.Method, path)
+	ru, allowed := match(r.Method, path)
 	if !allowed {
 		writeError(w, http.StatusForbidden, "this Typesense call is not allowed through Galley")
 		return
 	}
+	if ru.feature != "" && !s.cfg.Enabled(ru.feature) {
+		writeError(w, http.StatusForbidden, ru.feature+" is turned off (GALLEY_DISABLED_FEATURES)")
+		return
+	}
+	if ru.check != nil {
+		if reason := ru.check(r.URL.Query()); reason != "" {
+			writeError(w, http.StatusForbidden, reason)
+			return
+		}
+	}
+	write := ru.write
 	if write && c.ReadOnly {
 		writeError(w, http.StatusForbidden, "this cluster is read-only")
 		return
@@ -193,10 +211,15 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	if write {
+		var body []byte
+		var truncated bool
+		if s.activity != nil && !ru.noBody {
+			body, truncated = peekBody(r, activity.BodyLimit)
+		}
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
 		c.proxy.ServeHTTP(rec, r.WithContext(contextWith(r, path)))
-		s.audit(r, c, r.Method, path, rec.status, time.Since(start))
+		s.record(r, c, r.Method, path, withoutKeyParam(r.URL.RawQuery), rec.status, time.Since(start), body, truncated)
 		return
 	}
 	c.proxy.ServeHTTP(w, r.WithContext(contextWith(r, path)))
@@ -226,13 +249,20 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 			ID: c.ID, Name: c.Name, Env: c.Env, ReadOnly: c.ReadOnly,
 			KeyID: g.KeyID, Role: access.RoleOf(g.Owner.Kind, g.Actions), Actions: g.Actions, Collections: g.Collections, ExpiresAt: g.ExpiresAt,
 			SearchProxy: c.SearchProxy != "" && s.stats != nil,
+			Managed:     append([]string{}, c.Managed...), ManagedNote: c.ManagedNote,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"authenticated": false, "version": s.version, "roles": access.Roles, "statistics": s.stats != nil}
+	features := []string{}
+	for _, f := range config.Features {
+		if s.cfg.Enabled(f) {
+			features = append(features, f)
+		}
+	}
+	out := map[string]any{"authenticated": false, "version": s.version, "roles": access.Roles, "statistics": s.stats != nil, "features": features}
 	if u, ok := s.user(r); ok {
 		out["authenticated"] = true
 		out["identity"] = u.res.owner()
@@ -288,7 +318,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode,
 	})
 	owner := res.owner()
-	s.logger.Info("login", "remote", r.RemoteAddr, "who", owner.Kind+":"+owner.Name, "key_prefix", prefix(key))
+	s.logger.Info("login", "remote", r.RemoteAddr, "who", owner.String(), "key_prefix", prefix(key))
+	if s.activity != nil {
+		for id := range res.grants {
+			s.activity.Record(id, activity.Entry{T: time.Now().UnixMilli(), Who: owner.String(), KeyPrefix: prefix(key),
+				Method: "LOGIN", Status: http.StatusOK, Remote: r.RemoteAddr})
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "identity": owner})
 }
 
@@ -354,11 +390,36 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 	}))
 }
 
-func (s *Server) audit(r *http.Request, c *cluster, method, path string, status int, d time.Duration) {
+// record writes the audit line of a write in the server logs, and in the activity log when it is on.
+func (s *Server) record(r *http.Request, c *cluster, method, path, query string, status int, d time.Duration, body []byte, truncated bool) {
 	u := userFrom(r.Context())
-	owner := u.res.owner()
-	s.logger.Info("audit", "who", owner.Kind+":"+owner.Name, "key_prefix", prefix(u.key), "cluster", c.ID, "env", c.Env,
+	who := u.res.owner().String()
+	s.logger.Info("audit", "who", who, "key_prefix", prefix(u.key), "cluster", c.ID, "env", c.Env,
 		"method", method, "path", path, "status", status, "duration_ms", d.Milliseconds(), "remote", r.RemoteAddr)
+	if s.activity != nil {
+		s.activity.Record(c.ID, activity.Entry{T: time.Now().Add(-d).UnixMilli(), Who: who, KeyPrefix: prefix(u.key), Method: method,
+			Path: path, Query: query, Status: status, DurationMS: d.Milliseconds(), Body: string(body), Truncated: truncated, Remote: r.RemoteAddr})
+	}
+}
+
+// peekBody returns the first limit bytes of the request body, and whether it is longer, leaving the body whole for the
+// proxy.
+func peekBody(r *http.Request, limit int) ([]byte, bool) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, false
+	}
+	head, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), r.Body), r.Body}
+	if err != nil {
+		return nil, false
+	}
+	if len(head) > limit {
+		return head[:limit], true
+	}
+	return head, false
 }
 
 func prefix(key string) string {

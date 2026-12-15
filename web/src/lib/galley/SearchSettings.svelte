@@ -15,6 +15,7 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { ts, errorMessage, type Collection, type Preset } from './api';
 	import { clusters } from './clusters.svelte';
+	import { searchableFields } from './facets';
 	import { cn } from '#lib/utils.js';
 
 	let { cluster, collection, aliases }: { cluster: string; collection: Collection; aliases: string[] } = $props();
@@ -45,9 +46,7 @@
 	];
 
 	const writable = $derived(clusters.isWritable(cluster, 'presets:upsert'));
-	const searchable = $derived(
-		collection.fields.filter((f) => (f.type === 'string' || f.type === 'string[]') && f.index !== false && !f.name.includes('*')).map((f) => f.name)
-	);
+	const searchable = $derived(searchableFields(collection));
 
 	let presets = $state<Preset[] | null>(null);
 	let error = $state('');

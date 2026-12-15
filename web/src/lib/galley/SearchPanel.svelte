@@ -15,11 +15,18 @@
 	import ImageOff from '@lucide/svelte/icons/image-off';
 	import FileJson from '@lucide/svelte/icons/file-json';
 	import Code from '@lucide/svelte/icons/code';
+	import Bookmark from '@lucide/svelte/icons/bookmark';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { clusters } from './clusters.svelte';
+	import { confirm } from './confirm.svelte';
+	import ManagedNotice from './ManagedNotice.svelte';
+	import { baseName } from './collections';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { ts, type Collection, type FacetCount, type SearchHit, type SearchResult } from './api';
+	import { ts, type Collection, type FacetCount, type Preset, type SearchHit, type SearchResult } from './api';
 	import { count } from './format';
 	import { display } from './display.svelte';
 	import { compact, fillTemplate, highlightOf, markHtml, plain } from './record';
@@ -28,7 +35,7 @@
 	import DisplaySettings from './DisplaySettings.svelte';
 	import JsonView from './JsonView.svelte';
 	import FacetList from './FacetList.svelte';
-	import { disjunctiveCounts, facetClause, facetFields, withOwnCounts, type Selection } from './facets';
+	import { disjunctiveCounts, facetClause, facetFields, searchableFields, withOwnCounts, type Selection } from './facets';
 	import { cn } from '#lib/utils.js';
 
 	let {
@@ -42,8 +49,6 @@
 		lab?: boolean;
 	} = $props();
 
-	const isSearchable = (f: Collection['fields'][number]) =>
-		(f.type === 'string' || f.type === 'string[]') && f.index !== false && !f.name.includes('.*') && f.name !== '.*';
 
 	let q = $state('*');
 	let queryBy = $state('');
@@ -105,7 +110,7 @@
 	const hasFacets = $derived(!!result?.facet_counts?.length || !!facetFilter);
 
 	onMount(() => {
-		queryBy = collection.fields.filter(isSearchable).map((f) => f.name).join(',');
+		queryBy = searchableFields(collection).join(',');
 		facetBy = facetFields(collection).join(',');
 		search();
 	});
@@ -146,6 +151,54 @@
 		copied = true;
 		toast.success('Query copied as curl');
 		setTimeout(() => (copied = false), 1500);
+	}
+
+	// Save as preset: the parameters of this search, stored under a name.
+	const canSavePreset = $derived(clusters.feature('save_preset') && clusters.isWritable(cluster, 'presets:upsert'));
+	let presetOpen = $state(false);
+	let presetName = $state('');
+	let presetWithQuery = $state(false);
+	let presetWithCollection = $state(false);
+	let presetSaving = $state(false);
+
+	/** What the preset will hold: the preset in use, overridden by the parameters set here, as the search does. */
+	async function presetValue(): Promise<Record<string, unknown>> {
+		let value: Record<string, unknown> = {};
+		if (preset.trim()) {
+			try {
+				value = { ...(await ts<Preset>(cluster, `/presets/${encodeURIComponent(preset.trim())}`)).value };
+			} catch {
+				// A preset that does not exist adds nothing.
+			}
+		}
+		for (const [k, v] of buildParams().entries()) {
+			if (k === 'preset' || k === 'page' || (k === 'q' && !presetWithQuery)) continue;
+			value[k] = /^\d+$/.test(v) && k !== 'q' ? Number(v) : v;
+		}
+		if (presetWithCollection) value.collection = name;
+		return value;
+	}
+
+	function openSavePreset() {
+		presetName = preset.trim() || `${baseName(name)}-search`;
+		presetOpen = true;
+	}
+
+	async function savePreset(event: SubmitEvent) {
+		event.preventDefault();
+		const id = presetName.trim();
+		presetSaving = true;
+		try {
+			const exists = await ts<Preset>(cluster, `/presets/${encodeURIComponent(id)}`).then(() => true, () => false);
+			if (exists && !(await confirm({ title: `Replace preset ${id}?`, description: 'Searches using it get the new parameters at once.', confirmLabel: 'Replace' }))) return;
+			await ts(cluster, `/presets/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ value: await presetValue() }) });
+			toast.success(`Preset ${id} saved: search with preset=${id}`);
+			presetOpen = false;
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			presetSaving = false;
+		}
 	}
 
 	function openRecord(i: number) {
@@ -249,6 +302,9 @@
 					{@render param('max_facet_values', 'max_facet_values', 'Values returned per facet (Typesense default: 10)')}
 					{@render param('preset', 'preset', 'Stored parameters, overridden by the ones above')}
 					{@render param('per_page', 'per_page', '1 to 250')}
+					{#if canSavePreset}
+						<Button variant="outline" class="sm:col-span-full" onclick={openSavePreset}><Bookmark /> Save as preset</Button>
+					{/if}
 				</div>
 			{/if}
 			</div>
@@ -354,3 +410,28 @@
 <DocumentDialog bind:open={docOpen} {cluster} {collection} document={docTarget} startEditing onchange={search} />
 <RecordSheet bind:open={sheetOpen} bind:index={sheetIndex} {cluster} {collection} hits={result?.hits ?? []} {prefs} onedit={editRecord} onchange={search} />
 <DisplaySettings bind:open={displayOpen} {collection} sample={result?.hits?.[0]?.document ?? null} />
+
+{#if canSavePreset}
+	<Dialog.Root bind:open={presetOpen}>
+		<Dialog.Content class="sm:max-w-md">
+			<Dialog.Header>
+				<Dialog.Title>Save as preset</Dialog.Title>
+				<Dialog.Description>Stores these parameters under a name. A search sending preset=&lt;name&gt; gets them, and the parameters it sends override them.</Dialog.Description>
+			</Dialog.Header>
+			<ManagedNotice {cluster} resource="presets" />
+			<form class="grid gap-4" onsubmit={savePreset}>
+				<div class="grid gap-2">
+					<Label for="preset-name">Name</Label>
+					<Input id="preset-name" bind:value={presetName} required pattern={"[^\\/]+"} class="font-mono text-xs" />
+				</div>
+				<Label class="flex items-center gap-2 font-normal"><Checkbox bind:checked={presetWithQuery} /> Include the query <span class="font-mono text-xs text-faint">q={q || '*'}</span></Label>
+				<Label class="flex items-center gap-2 font-normal"><Checkbox bind:checked={presetWithCollection} /> Include the collection, for multi-search</Label>
+				{#if preset.trim()}<p class="text-xs text-muted-foreground">Starts from preset <span class="font-mono">{preset.trim()}</span>, with the parameters above on top.</p>{/if}
+				<Dialog.Footer>
+					<Button variant="outline" type="button" onclick={() => (presetOpen = false)}>Cancel</Button>
+					<Button type="submit" disabled={presetSaving || !presetName.trim()}>Save</Button>
+				</Dialog.Footer>
+			</form>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

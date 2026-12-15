@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/XHR-CONSULTING/galley/internal/activity"
 	"github.com/XHR-CONSULTING/galley/internal/config"
 	"github.com/XHR-CONSULTING/galley/internal/server"
 	"github.com/XHR-CONSULTING/galley/internal/stats"
@@ -79,9 +80,18 @@ func run(configPath, listen string, logger *slog.Logger) error {
 		<-collected
 	}()
 
+	var act *activity.Store
+	if cfg.Enabled("activity") {
+		act, err = activity.NewStore(filepath.Join(cfg.DataDir, "activity"), cfg.ActivityRetentionDays, logger)
+		if err != nil {
+			return err
+		}
+		go act.Run(ctx)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           server.New(cfg, ui.FS(), logger, version, collector),
+		Handler:           server.New(cfg, ui.FS(), logger, version, collector, act),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}

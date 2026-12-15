@@ -76,6 +76,11 @@ export function schemaOf(c: Collection, name: string): Record<string, unknown> {
 	return schema;
 }
 
+/** The alias-style name of a collection rebuilt under a timestamped name: products_fr_20261121221528680 is products_fr. */
+export function baseName(collection: string): string {
+	return collection.replace(/_\d{10,}$/, '');
+}
+
 /** Name of a collection copied from another: the alias-style base plus a timestamp, as in name_20261121120000. */
 export function copyName(base: string): string {
 	const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);

@@ -3,7 +3,7 @@ GO_IMAGE ?= golang:1.27-alpine
 DOCKER_GO = docker run --rm -v $(CURDIR):/src -w /src -v galley-gomod:/go/pkg/mod -v galley-gocache:/root/.cache/go-build -e CGO_ENABLED=0
 GO = $(DOCKER_GO) $(GO_IMAGE) go
 # cmd/ and internal/ui embed the built UI: they are checked by `make image`.
-PKGS = ./internal/access/... ./internal/config/... ./internal/server/... ./internal/stats/...
+PKGS = ./internal/access/... ./internal/activity/... ./internal/config/... ./internal/server/... ./internal/stats/...
 
 .PHONY: ui test lint image up down dev-api dev-web
 

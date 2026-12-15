@@ -125,18 +125,22 @@ const maxStatsRange = 400 * 24 * 3600
 
 // statsCluster returns the cluster of a statistics request, or writes why it cannot be read.
 func (s *Server) statsCluster(w http.ResponseWriter, r *http.Request) (*cluster, bool) {
+	return s.monitorCluster(w, r, s.stats != nil, "the statistics", "Statistics are off: set GALLEY_DATA_DIR to collect them")
+}
+
+// monitorCluster returns the cluster of a request for what Galley collected about it (statistics, activity), or writes
+// why it cannot be read: the data is read with the admin key, so only keys that could read /stats.json themselves see it.
+func (s *Server) monitorCluster(w http.ResponseWriter, r *http.Request, on bool, what, off string) (*cluster, bool) {
 	c, u, ok := s.clusterFor(w, r)
 	if !ok {
 		return nil, false
 	}
-	// The statistics are read with the cluster's admin key: show them only to
-	// keys that could read /stats.json themselves.
 	if !access.Allows(u.res.grants[c.ID].Actions, "stats.json:list") {
-		writeError(w, http.StatusForbidden, "Your API key does not allow reading the statistics")
+		writeError(w, http.StatusForbidden, "Your API key does not allow reading "+what)
 		return nil, false
 	}
-	if s.stats == nil {
-		writeError(w, http.StatusNotFound, "Statistics are off: set GALLEY_DATA_DIR to collect them")
+	if !on {
+		writeError(w, http.StatusNotFound, off)
 		return nil, false
 	}
 	return c, true

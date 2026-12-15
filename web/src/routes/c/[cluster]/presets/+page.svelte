@@ -17,6 +17,7 @@
 	import { clusters } from '#lib/galley/clusters.svelte.js';
 	import { confirmDelete } from '#lib/galley/confirm.svelte.js';
 	import PageHeader from '#lib/galley/PageHeader.svelte';
+	import ManagedNotice from '#lib/galley/ManagedNotice.svelte';
 	import EmptyState from '#lib/galley/EmptyState.svelte';
 	import JsonEditor from '#lib/galley/JsonEditor.svelte';
 	import JsonView from '#lib/galley/JsonView.svelte';
@@ -117,6 +118,8 @@
 			{#if writable}<Button onclick={() => edit(null)}><Plus /> New preset</Button>{/if}
 		{/snippet}
 	</PageHeader>
+
+	<ManagedNotice {cluster} resource="presets" />
 
 	{#if error}<Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>{/if}
 

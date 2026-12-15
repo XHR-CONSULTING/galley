@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -30,6 +31,12 @@ type Cluster struct {
 	KubernetesNamespace string `json:"kubernetes_namespace"`
 	// KubernetesContainer is the name of the Typesense container in those pods (default typesense).
 	KubernetesContainer string `json:"kubernetes_container"`
+	// Managed lists what an outside process (an indexer, a deploy job) rewrites on this cluster: synonyms, curations,
+	// presets, stopwords, documents. Galley still lets people change them, but warns that the change will be overwritten
+	// and offers to copy it instead, to put it where it is maintained.
+	Managed []string `json:"managed"`
+	// ManagedNote tells where the managed resources are maintained, shown with the warning.
+	ManagedNote string `json:"managed_note"`
 	// DockerSocket is the path of the Docker socket, to read the container of each node on a Docker host instead (local
 	// development: the socket gives full control of Docker). The container is the one holding the node host's address.
 	DockerSocket string `json:"docker_socket"`
@@ -55,6 +62,32 @@ type Config struct {
 	// APIPassthrough is the id of the cluster whose raw Typesense API is served
 	// under /api, for scripts and tools to reach it at Galley's address. Empty turns it off.
 	APIPassthrough string `json:"api_passthrough"`
+	// DisabledFeatures turns off optional features, see Features. Every feature is on by default.
+	DisabledFeatures []string `json:"disabled_features"`
+	// ActivityRetentionDays is how long the activity log (every write made through Galley) is kept.
+	ActivityRetentionDays int `json:"activity_retention_days"`
+}
+
+// Features are the optional features, each on unless listed in DisabledFeatures.
+var Features = []string{
+	"activity",         // activity log of the writes made through Galley (needs data_dir)
+	"analytics_fixes",  // add a synonym or pin results from a search without results
+	"save_preset",      // save the parameters of the Search Lab as a preset
+	"delete_by_filter", // delete the documents matching a filter
+	"scoped_keys",      // generate a scoped search key in the browser
+	"schema_from_file", // create a collection from a sample file
+	"stemming",         // stemming dictionaries page
+}
+
+// ManagedResources are the values Cluster.Managed accepts.
+var ManagedResources = []string{"synonyms", "curations", "presets", "stopwords", "documents"}
+
+// Enabled tells whether an optional feature is on. The activity log also needs data_dir to keep its files.
+func (c *Config) Enabled(feature string) bool {
+	if feature == "activity" && c.DataDir == "" {
+		return false
+	}
+	return !slices.Contains(c.DisabledFeatures, feature)
 }
 
 const defaultRetentionDays = 90
@@ -107,7 +140,7 @@ func Load(path string) (*Config, error) {
 }
 
 func defaults() *Config {
-	return &Config{Listen: "127.0.0.1:8120", SessionTTL: Duration{12 * time.Hour}, StatsRetentionDays: defaultRetentionDays}
+	return &Config{Listen: "127.0.0.1:8120", SessionTTL: Duration{12 * time.Hour}, StatsRetentionDays: defaultRetentionDays, ActivityRetentionDays: defaultRetentionDays}
 }
 
 func (c *Config) validate() error {
@@ -122,6 +155,14 @@ func (c *Config) validate() error {
 	}
 	if c.StatsRetentionDays < 1 {
 		return errors.New("stats_retention_days must be at least 1")
+	}
+	if c.ActivityRetentionDays < 1 {
+		return errors.New("activity_retention_days must be at least 1")
+	}
+	for _, f := range c.DisabledFeatures {
+		if !slices.Contains(Features, f) {
+			return fmt.Errorf("disabled_features: unknown feature %q, expected one of %v", f, Features)
+		}
 	}
 	seen := map[string]bool{}
 	for _, cl := range c.Clusters {
@@ -142,6 +183,11 @@ func (c *Config) validate() error {
 		}
 		if cl.KubernetesNamespace != "" && cl.DockerSocket != "" {
 			return fmt.Errorf("cluster %s: kubernetes_namespace and docker_socket cannot both be set", cl.ID)
+		}
+		for _, m := range cl.Managed {
+			if !slices.Contains(ManagedResources, m) {
+				return fmt.Errorf("cluster %s: managed: unknown resource %q, expected one of %v", cl.ID, m, ManagedResources)
+			}
 		}
 		if cl.APIKey == "" {
 			return fmt.Errorf("cluster %s: api_key is required", cl.ID)

@@ -26,6 +26,8 @@
 	import PageHeader from '#lib/galley/PageHeader.svelte';
 	import EmptyState from '#lib/galley/EmptyState.svelte';
 	import NewKeyForm from '#lib/galley/NewKeyForm.svelte';
+	import ScopedKeyDialog from '#lib/galley/ScopedKeyDialog.svelte';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import { page } from '$app/state';
 
 	// Typesense's "never expires" timestamp.
@@ -164,6 +166,7 @@
 		const parts = (name.split('@')[0] ?? '').split(/[._\-\s]+/).filter(Boolean);
 		return ((parts[0]?.[0] ?? '?') + (parts[1]?.[0] ?? '')).toUpperCase();
 	}
+	let scopedOpen = $state(false);
 </script>
 
 <div class="page">
@@ -172,6 +175,7 @@
 		description="One key per person or application. A person signs in to Galley with their key, and Typesense enforces what it allows."
 	>
 		{#snippet actions()}
+			{#if clusters.feature('scoped_keys')}<Button variant="outline" onclick={() => (scopedOpen = true)}><ShieldCheck /> Scoped search key</Button>{/if}
 			{#if creatable.length > 0}<Button onclick={() => openCreate()}><Plus /> New key</Button>{/if}
 		{/snippet}
 	</PageHeader>
@@ -302,3 +306,5 @@
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>
+
+{#if clusters.feature('scoped_keys')}<ScopedKeyDialog bind:open={scopedOpen} />{/if}

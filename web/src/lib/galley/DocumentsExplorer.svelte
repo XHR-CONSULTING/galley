@@ -14,6 +14,9 @@
 	import X from '@lucide/svelte/icons/x';
 	import PanelLeft from '@lucide/svelte/icons/panel-left';
 	import FlaskConical from '@lucide/svelte/icons/flask-conical';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import { clusters } from './clusters.svelte';
+	import { confirm } from './confirm.svelte';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
@@ -21,13 +24,13 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { ts, type Collection, type FacetCount, type Field, type SearchHit, type SearchResult } from './api';
-	import { count } from './format';
+	import { count, plural } from './format';
 	import { display } from './display.svelte';
 	import { classify, compact, highlightOf, markHtml } from './record';
 	import RecordSheet from './RecordSheet.svelte';
 	import DocumentDialog from './DocumentDialog.svelte';
 	import FacetList from './FacetList.svelte';
-	import { disjunctiveCounts, facetClause, facetFields, withOwnCounts, type Selection } from './facets';
+	import { disjunctiveCounts, facetClause, facetFields, searchableFields, withOwnCounts, type Selection } from './facets';
 	import { cn } from '#lib/utils.js';
 
 	let { cluster, collection }: { cluster: string; collection: Collection } = $props();
@@ -79,12 +82,7 @@
 	const prefs = $derived(display.get(collection));
 	const fields = $derived(new Map(collection.fields.filter((f) => !f.name.includes('*')).map((f) => [f.name, f])));
 	const columns = $derived(prefs.columns.filter((c) => c !== 'id'));
-	const queryBy = $derived(
-		collection.fields
-			.filter((f) => (f.type === 'string' || f.type === 'string[]') && f.index !== false && !f.name.includes('*'))
-			.map((f) => f.name)
-			.join(',')
-	);
+	const queryBy = $derived(searchableFields(collection).join(','));
 	/** Every attribute that can be shown as a column: schema fields, then stored-only keys seen in the results. */
 	const available = $derived.by(() => {
 		const seen = new Set(fields.keys());
@@ -102,6 +100,42 @@
 	}
 
 	onMount(load);
+
+	// Delete by filter: what the filter and the facets of the search on screen select, not the inputs being typed, so the
+	// count confirmed is the count deleted. Typesense deletes by filter only, so not after a text search, which shows
+	// other documents than the ones deleted.
+	let shown = $state({ filter: '', q: '' });
+	const deleteFilter = $derived(shown.filter);
+	const canDeleteByFilter = $derived(clusters.feature('delete_by_filter') && clusters.isWritable(cluster, 'documents:delete'));
+	let deleting = $state(false);
+
+	async function deleteMatching() {
+		if (!result || !deleteFilter || shown.q) return;
+		const n = result.found;
+		const managed = clusters.managedWarning(cluster, 'documents');
+		const ok = await confirm({
+			title: `Delete ${plural(n, 'document')} from ${collection.name}?`,
+			description: `Every document matching ${deleteFilter} is deleted. This cannot be undone.${managed ? ` ${managed}` : ''}`,
+			confirmLabel: 'Delete',
+			destructive: true,
+			typeToConfirm: String(n)
+		});
+		if (!ok) return;
+		deleting = true;
+		try {
+			const p = new URLSearchParams({ filter_by: deleteFilter });
+			const r = await ts<{ num_deleted: number }>(cluster, `/collections/${encodeURIComponent(collection.name)}/documents?${p}`, { method: 'DELETE' });
+			toast.success(`${plural(r.num_deleted, 'document')} deleted`);
+			filterBy = '';
+			selectedFacets = {};
+			pageNum = 1;
+			await load();
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			deleting = false;
+		}
+	}
 
 	/** Search parameters of the current state; facetExcept leaves that facet's own filter out, for disjunctive counts. */
 	function buildParams(facetExcept?: string): URLSearchParams {
@@ -122,12 +156,14 @@
 		const id = ++requestId;
 		loading = true;
 		try {
+			const params = buildParams();
 			const [r, own] = await Promise.all([
-				ts<SearchResult>(cluster, `/collections/${encodeURIComponent(collection.name)}/documents/search?${buildParams()}`),
+				ts<SearchResult>(cluster, `/collections/${encodeURIComponent(collection.name)}/documents/search?${params}`),
 				disjunctiveCounts(cluster, collection.name, selectedFacets, buildParams).catch(() => new Map<string, FacetCount>())
 			]);
 			if (id !== requestId) return;
 			result = withOwnCounts(r, own);
+			shown = { filter: params.get('filter_by') ?? '', q: q.trim() };
 			error = '';
 		} catch (e) {
 			if (id !== requestId) return;
@@ -347,6 +383,16 @@
 				{#if result}
 					{count(first)}–{count(last)} of <span class="text-foreground">{count(result.found)}</span>
 					<span class="text-faint">· {result.search_time_ms} ms</span>
+					{#if canDeleteByFilter && deleteFilter && result.found > 0}
+						<Button
+							variant="ghost"
+							size="sm"
+							class="ml-1 h-7 px-2 text-xs text-destructive hover:text-destructive"
+							disabled={deleting || !!shown.q}
+							title={shown.q ? 'Clear the search first: documents are deleted by filter only' : `Delete every document matching ${deleteFilter}`}
+							onclick={deleteMatching}><Trash2 class="size-3.5" /> Delete these {count(result.found)}</Button
+						>
+					{/if}
 				{/if}
 			</span>
 			<div class="flex items-center gap-2">

@@ -160,7 +160,7 @@ func newTestServer(t *testing.T, readOnly bool) (http.Handler, *fakeTypesense) {
 		Clusters:      []config.Cluster{{ID: "local", Name: "Local", URL: ts.URL, APIKey: instanceKey, Env: "dev", ReadOnly: readOnly}},
 	}
 	ui := fstest.MapFS{"200.html": {Data: []byte("<html>spa</html>")}}
-	return New(cfg, ui, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", nil), fake
+	return New(cfg, ui, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", nil, nil), fake
 }
 
 func do(h http.Handler, method, target, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -516,7 +516,7 @@ func TestNodesReadsEveryNodeWithTheUsersKey(t *testing.T) {
 		SessionTTL:    config.Duration{Duration: time.Hour},
 		Clusters:      []config.Cluster{{ID: "prod", Name: "Prod", URL: a.URL, APIKey: instanceKey, Env: "prod", Nodes: []string{a.URL, b.URL, "http://127.0.0.1:1"}}},
 	}
-	h := New(cfg, fstest.MapFS{}, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", nil)
+	h := New(cfg, fstest.MapFS{}, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", nil, nil)
 	fake.add(viewerKey, "galley:user:alice@example.com", access.Roles[0].Actions, 0)
 	auth := login(t, h, viewerKey)
 	fake.takeCalls()
@@ -584,7 +584,7 @@ func TestStatisticsValidatesTheRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h := New(cfg, fstest.MapFS{}, logger, "test", stats.NewCollector(store, cfg.Clusters, 90, logger))
+	h := New(cfg, fstest.MapFS{}, logger, "test", stats.NewCollector(store, cfg.Clusters, 90, logger), nil)
 	auth := map[string]string{"Cookie": login(t, h, instanceKey)["Cookie"]}
 
 	now := time.Now().Unix()

@@ -124,7 +124,33 @@ export type Session = {
 	problems?: Record<string, string>;
 	/** Whether Galley collects statistics (GALLEY_DATA_DIR is set). */
 	statistics?: boolean;
+	/** The optional features that are on (not in GALLEY_DISABLED_FEATURES). */
+	features?: Feature[];
 };
+
+export type Feature = 'activity' | 'analytics_fixes' | 'save_preset' | 'delete_by_filter' | 'scoped_keys' | 'schema_from_file' | 'stemming';
+
+/** What an outside process (an indexer, a deploy job) may rewrite on a cluster (GALLEY_CLUSTER_<ID>_MANAGED). */
+export type ManagedResource = 'synonyms' | 'curations' | 'presets' | 'stopwords' | 'documents';
+
+/** One write made through Galley, or one sign-in (method LOGIN). */
+export type ActivityEntry = {
+	t: number;
+	who: string;
+	key_prefix?: string;
+	method: 'LOGIN' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+	path: string;
+	query?: string;
+	status: number;
+	duration_ms: number;
+	body?: string;
+	truncated?: boolean;
+	remote?: string;
+};
+
+export type ActivityPage = { entries: ActivityEntry[]; more: boolean; since: number; retention_days: number };
+
+export type StemmingDictionary = { id: string; words: { word: string; root: string }[] };
 
 /** A cluster the signed-in key works on, with what the key may do there. */
 export type Cluster = {
@@ -139,6 +165,9 @@ export type Cluster = {
 	expires_at?: number;
 	/** Whether Galley reads the search proxy in front of the cluster (GALLEY_CLUSTER_<ID>_SEARCH_PROXY). */
 	search_proxy?: boolean;
+	managed?: ManagedResource[];
+	/** Where the managed resources are maintained. */
+	managed_note?: string;
 };
 
 export type CreatedKey = {
@@ -157,6 +186,7 @@ export type Field = {
 	infix?: boolean;
 	locale?: string;
 	stem?: boolean;
+	stem_dictionary?: string;
 	embed?: unknown;
 	[option: string]: unknown;
 };
@@ -365,4 +395,16 @@ export type ClusterHealth = {
 
 export function clusterHealth(cluster: string): Promise<ClusterHealth> {
 	return api<ClusterHealth>(`/api/clusters/${encodeURIComponent(cluster)}/health`);
+}
+
+export type ActivityQuery = { from?: number; to?: number; who?: string; method?: string; q?: string; failed?: boolean; limit?: number };
+
+/** The writes made through Galley on the cluster, newest first. from and to are Unix milliseconds. */
+export function activity(cluster: string, query: ActivityQuery): Promise<ActivityPage> {
+	const params = new URLSearchParams();
+	for (const [k, v] of Object.entries(query)) {
+		if (v === undefined || v === '' || v === false) continue;
+		params.set(k, v === true ? '1' : String(v));
+	}
+	return api<ActivityPage>(`/api/clusters/${encodeURIComponent(cluster)}/activity?${params}`);
 }
