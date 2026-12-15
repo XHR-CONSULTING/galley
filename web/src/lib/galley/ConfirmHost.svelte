@@ -7,7 +7,7 @@
 	let typed = $state('');
 
 	const pending = $derived(confirmer.pending);
-	const blocked = $derived(!!pending?.typeToConfirm && typed !== pending.typeToConfirm);
+	const blocked = $derived(!!pending?.typeToConfirm && typed.trim() !== pending.typeToConfirm);
 
 	$effect(() => {
 		if (pending) typed = '';
