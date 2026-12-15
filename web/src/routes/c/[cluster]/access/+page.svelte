@@ -139,7 +139,9 @@
 				? `This is the key you are signed in with. Revoking it on ${names} signs you out there.`
 				: `The key ${entry.prefix}… stops working immediately on ${names}. Anyone using it gets errors.`,
 			confirmLabel: 'Revoke',
-			typeToConfirm: entry.prefix,
+			// The owner's name, as every other deletion asks for the name of what it deletes. Keys created outside Galley
+			// have a free description in its place, possibly a whole sentence: their prefix instead.
+			typeToConfirm: entry.owner.kind === 'unknown' ? entry.prefix : entry.owner.name,
 			destructive: true
 		});
 		if (!ok) return;
