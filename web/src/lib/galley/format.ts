@@ -61,23 +61,11 @@ export function percent(part: number, total: number): number {
 	return total > 0 ? Math.round((part / total) * 100) : 0;
 }
 
-/** Classes of each environment: its dot, its badge, and the top border of the page header (none in dev). */
-export const envStyles: Record<string, { dot: string; badge: string; strip: string }> = {
-	dev: {
-		dot: 'bg-success',
-		badge: 'border-success/30 bg-success/10 text-success',
-		strip: ''
-	},
-	staging: {
-		dot: 'bg-warning',
-		badge: 'border-warning/30 bg-warning/10 text-warning',
-		strip: 'border-t-2 border-t-warning'
-	},
-	prod: {
-		dot: 'bg-destructive',
-		badge: 'border-destructive/30 bg-destructive/10 text-destructive',
-		strip: 'border-t-2 border-t-destructive'
-	}
+/** Classes of each environment: the dot next to a cluster's name where several clusters are listed. */
+export const envStyles: Record<string, { dot: string }> = {
+	dev: { dot: 'bg-success' },
+	staging: { dot: 'bg-warning' },
+	prod: { dot: 'bg-destructive' }
 };
 
 /**

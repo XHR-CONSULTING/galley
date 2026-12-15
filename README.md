@@ -38,7 +38,7 @@ Galley is a web interface for Typesense: browse collections, search and fix docu
 | **Activity** | Every change made through Galley and every sign-in: who, when, what, with the body of the request |
 | **Access** | Create one key per person or application, with a role per cluster, and revoke them. Generate a scoped search key in the browser |
 
-Several clusters (dev, staging, prod…) live in one Galley. The environment is always visible, a cluster can be made read-only, and destructive actions ask you to type the name of what you are deleting.
+Several clusters (dev, staging, prod…) can live in one Galley, each told apart by its name; a cluster can be made read-only, and destructive actions ask you to type the name of what you are deleting.
 
 ## How it works
 
@@ -160,7 +160,7 @@ Everything is set with environment variables. `<ID>` is the cluster id in upper 
 | `GALLEY_CLUSTER_<ID>_URL` | yes | | Typesense URL, e.g. `http://typesense:8108` |
 | `GALLEY_CLUSTER_<ID>_API_KEY` | yes | | an admin key of that cluster (`actions: ["*"]`) |
 | `GALLEY_CLUSTER_<ID>_NAME` | | the id | name shown in the UI |
-| `GALLEY_CLUSTER_<ID>_ENV` | | `dev` | `dev`, `staging` or `prod`: sets the colour of the environment marker |
+| `GALLEY_CLUSTER_<ID>_ENV` | | `dev` | `dev`, `staging` or `prod`: colour of the dot next to the cluster's name wherever several clusters are listed (cluster switcher, command palette, keys) |
 | `GALLEY_CLUSTER_<ID>_READ_ONLY` | | `false` | `true` refuses every write on this cluster, whatever the key allows |
 | `GALLEY_CLUSTER_<ID>_NODES` | | the URL | URLs of each node of a multi-node cluster, comma-separated (see [Statistics](#statistics)) |
 | `GALLEY_CLUSTER_<ID>_SEARCH_PROXY` | | | `/metrics` URL of the search proxy in front of the cluster, e.g. `http://search-proxy:9090/metrics` (see [Search proxy](#search-proxy)) |

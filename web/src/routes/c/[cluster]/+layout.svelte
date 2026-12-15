@@ -35,7 +35,6 @@
 	const groups = $derived(navGroups(clusterId));
 	const identity = $derived(clusters.session?.identity);
 	const role = $derived(current?.role ? (clusters.session?.roles.find((r) => r.id === current.role)?.label ?? current.role) : 'Custom');
-	const env = $derived(envStyles[current?.env ?? 'dev'] ?? envStyles.dev);
 	const initials = $derived(
 		ownerLabel(identity)
 			.split(/[\s@._-]+/)
@@ -105,6 +104,14 @@
 	const healthDot = $derived(healthy === null ? 'bg-faint' : healthy ? 'bg-success' : 'bg-destructive');
 </script>
 
+{#snippet clusterLabel()}
+	<span class="relative flex size-4 shrink-0 items-center justify-center" aria-label={healthLabel}>
+		<span class={cn('size-2 rounded-full', healthDot)}></span>
+	</span>
+	<span class="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">{current?.name ?? clusterId}</span>
+	{#if current?.read_only}<Lock class="size-3! text-faint group-data-[collapsible=icon]:hidden" />{/if}
+{/snippet}
+
 <Sidebar.Provider bind:open={sidebarOpen}>
 	<Sidebar.Root collapsible="icon">
 		<Sidebar.Header class="gap-3">
@@ -116,36 +123,44 @@
 
 			<Sidebar.Menu>
 				<Sidebar.MenuItem>
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger>
+					{#if clusters.list.length > 1}
+						<DropdownMenu.Root>
+							<DropdownMenu.Trigger>
+								{#snippet child({ props })}
+									<Sidebar.MenuButton
+										{...props}
+										tooltipContent="{current?.name ?? clusterId} · {healthLabel}"
+										class="h-9 border bg-field text-foreground hover:bg-hover data-open:bg-hover"
+									>
+										{@render clusterLabel()}
+										<ChevronsUpDown class="size-3.5! text-faint group-data-[collapsible=icon]:hidden" />
+									</Sidebar.MenuButton>
+								{/snippet}
+							</DropdownMenu.Trigger>
+							<DropdownMenu.Content class="w-(--bits-dropdown-menu-anchor-width) min-w-60" align="start">
+								<DropdownMenu.Label class="text-xs font-medium text-faint">Clusters</DropdownMenu.Label>
+								{#each clusters.list as c (c.id)}
+									<DropdownMenu.Item onSelect={() => goto(`/c/${c.id}`)}>
+										<span class={cn('size-1.5 rounded-full', envStyles[c.env]?.dot)} title={c.env} aria-hidden="true"></span>
+										<span class="flex-1 truncate">{c.name}<span class="sr-only"> ({c.env})</span></span>
+										{#if c.read_only}<Lock class="size-3 text-faint" />{/if}
+										<Check class={cn('size-3.5', c.id === clusterId ? 'text-primary' : 'invisible')} />
+									</DropdownMenu.Item>
+								{/each}
+							</DropdownMenu.Content>
+						</DropdownMenu.Root>
+					{:else}
+						<!-- A single cluster: nothing to switch to, so its name and health without a menu. A div, not a
+						     button, so there is nothing to press; it still receives the hover for the collapsed tooltip. -->
+						<Sidebar.MenuButton
+							tooltipContent="{current?.name ?? clusterId} · {healthLabel}"
+							class="h-9 cursor-default border bg-field text-foreground hover:bg-field"
+						>
 							{#snippet child({ props })}
-								<Sidebar.MenuButton
-									{...props}
-									tooltipContent="{current?.name ?? clusterId} · {healthLabel}"
-									class="h-9 border bg-field text-foreground hover:bg-hover data-open:bg-hover"
-								>
-									<span class="relative flex size-4 shrink-0 items-center justify-center" aria-label={healthLabel}>
-										<span class={cn('size-2 rounded-full', healthDot)}></span>
-									</span>
-									<span class="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">{current?.name ?? clusterId}</span>
-									{#if current?.read_only}<Lock class="size-3! text-faint group-data-[collapsible=icon]:hidden" />{/if}
-									<ChevronsUpDown class="size-3.5! text-faint group-data-[collapsible=icon]:hidden" />
-								</Sidebar.MenuButton>
+								<div {...props}>{@render clusterLabel()}</div>
 							{/snippet}
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Content class="w-(--bits-dropdown-menu-anchor-width) min-w-60" align="start">
-							<DropdownMenu.Label class="text-xs font-medium text-faint">Clusters</DropdownMenu.Label>
-							{#each clusters.list as c (c.id)}
-								<DropdownMenu.Item onSelect={() => goto(`/c/${c.id}`)}>
-									<span class={cn('size-1.5 rounded-full', envStyles[c.env]?.dot)}></span>
-									<span class="flex-1 truncate">{c.name}</span>
-									<span class="text-2xs text-faint">{c.env}</span>
-									{#if c.read_only}<Lock class="size-3 text-faint" />{/if}
-									<Check class={cn('size-3.5', c.id === clusterId ? 'text-primary' : 'invisible')} />
-								</DropdownMenu.Item>
-							{/each}
-						</DropdownMenu.Content>
-					</DropdownMenu.Root>
+						</Sidebar.MenuButton>
+					{/if}
 				</Sidebar.MenuItem>
 				<Sidebar.MenuItem>
 					<Sidebar.MenuButton onclick={() => (palette.open = true)} tooltipContent="Search ({isMac ? '⌘' : 'Ctrl+'}K)">
@@ -224,12 +239,7 @@
 	<!-- Outside Sidebar.Root: on mobile its content only exists while the drawer is open. -->
 	<SidebarAutoClose />
 	<Sidebar.Inset class="min-w-0">
-		<header
-			class={cn(
-				'sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4',
-				env.strip
-			)}
-		>
+		<header class="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
@@ -259,15 +269,9 @@
 				{/each}
 			</nav>
 			<div class="ml-auto flex items-center gap-2">
-				{#if current}
-					{#if current.read_only}
-						<span class="inline-flex h-5 items-center gap-1 rounded-sm border px-1.5 text-2xs font-medium text-muted-foreground">
-							<Lock class="size-3" /> Read-only
-						</span>
-					{/if}
-					<span class={cn('inline-flex h-5 items-center gap-1.5 rounded-sm border px-1.5 text-2xs font-medium', env.badge)}>
-						<span class={cn('size-1.5 rounded-full', env.dot)}></span>
-						{current.env}
+				{#if current?.read_only}
+					<span class="inline-flex h-5 items-center gap-1 rounded-sm border px-1.5 text-2xs font-medium text-muted-foreground">
+						<Lock class="size-3" /> Read-only
 					</span>
 				{/if}
 			</div>
