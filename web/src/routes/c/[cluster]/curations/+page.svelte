@@ -27,6 +27,7 @@
 	import DetailHeader from '#lib/galley/DetailHeader.svelte';
 	import { collectionHref } from '#lib/galley/collections.js';
 	import PageHeader from '#lib/galley/PageHeader.svelte';
+	import ManagedNotice from '#lib/galley/ManagedNotice.svelte';
 	import EmptyState from '#lib/galley/EmptyState.svelte';
 	import JsonEditor from '#lib/galley/JsonEditor.svelte';
 	import LinkCollections from '#lib/galley/LinkCollections.svelte';
@@ -187,6 +188,8 @@
 			{#if writable}<Button variant="outline" onclick={() => (setOpen = true)}><Plus /> New set</Button>{/if}
 		{/snippet}
 	</PageHeader>
+
+	<ManagedNotice {cluster} resource="curations" />
 
 	{#if error}<Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>{/if}
 

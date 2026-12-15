@@ -22,7 +22,7 @@
 	let aliases = $state<Alias[]>([]);
 	let loadedFor = '';
 
-	const groups = $derived(navGroups(clusters.can(cluster, 'keys:list'), clusters.can(cluster, 'stats.json:list'), clusters.get(cluster)?.search_proxy));
+	const groups = $derived(navGroups(cluster));
 	const items = $derived(groups.flatMap((g) => g.items));
 	const aliasOf = $derived(new Map(aliases.map((a) => [a.collection_name, a.name])));
 

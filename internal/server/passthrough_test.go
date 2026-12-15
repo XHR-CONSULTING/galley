@@ -25,7 +25,7 @@ func newPassthroughServer(t *testing.T, readOnly bool) (http.Handler, *fakeTypes
 		APIPassthrough: "staging",
 	}
 	ui := fstest.MapFS{"200.html": {Data: []byte("<html>spa</html>")}}
-	return New(cfg, ui, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", nil), fake
+	return New(cfg, ui, slog.New(slog.NewTextHandler(io.Discard, nil)), "test", nil, nil), fake
 }
 
 func TestPassthroughForwardsTheCallersKeyWithoutThePrefix(t *testing.T) {

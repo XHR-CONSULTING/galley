@@ -56,6 +56,15 @@ var editorActions = append(slices.Clone(viewerActions),
 	"stopwords:*",
 )
 
+// curatorActions adds the relevance settings: synonyms, curations, stopwords
+// and presets. No document or alias write, so a curator cannot break the data.
+var curatorActions = append(slices.Clone(viewerActions),
+	"synonym_sets:*", "synonym_sets/items:*",
+	"curation_sets:*", "curation_sets/items:*",
+	"stopwords:*",
+	"presets:*",
+)
+
 // Action sets of the viewer and editor roles before import and export were added.
 var legacyViewerActions = []string{
 	"collections:list", "collections:get",
@@ -80,6 +89,7 @@ var legacyEditorActions = append(slices.Clone(legacyViewerActions),
 // action names, so these are copied from the Typesense 30.2 documentation.
 var Roles = []Role{
 	{ID: "viewer", Label: "Viewer", Hint: "Browse, search and read settings", For: KindUser, Actions: viewerActions, Legacy: [][]string{legacyViewerActions}},
+	{ID: "curator", Label: "Curator", Hint: "Viewer, plus synonyms, curations, stopwords and presets: tunes relevance without touching documents or aliases", For: KindUser, Actions: curatorActions},
 	{ID: "editor", Label: "Editor", Hint: "Viewer, plus documents, aliases, synonyms, curations and stopwords", For: KindUser, Actions: editorActions, Legacy: [][]string{legacyEditorActions}},
 	{ID: "admin", Label: "Admin", Hint: "Every action on every resource", For: KindUser, Actions: []string{"*"}},
 	{ID: "search", Label: "Search only", Hint: "For front ends: documents:search", For: KindApp, Actions: []string{"documents:search"}},
@@ -146,6 +156,9 @@ type Owner struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 }
+
+// String is the "kind:name" form the logs use.
+func (o Owner) String() string { return o.Kind + ":" + o.Name }
 
 // ParseDescription reads "galley:user:<email>" or "galley:app:<name>". Any other
 // description gives an unknown owner named after the description.

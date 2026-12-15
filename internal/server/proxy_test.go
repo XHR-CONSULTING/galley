@@ -17,9 +17,9 @@ func TestMatchAnalytics(t *testing.T) {
 		{"GET", "/analytics/flush", false, false},
 	}
 	for _, c := range cases {
-		allowed, write := match(c.method, c.path)
-		if allowed != c.allowed || write != c.write {
-			t.Errorf("%s %s: allowed=%v write=%v, want %v %v", c.method, c.path, allowed, write, c.allowed, c.write)
+		ru, allowed := match(c.method, c.path)
+		if allowed != c.allowed || ru.write != c.write {
+			t.Errorf("%s %s: allowed=%v write=%v, want %v %v", c.method, c.path, allowed, ru.write, c.allowed, c.write)
 		}
 	}
 }

@@ -1,5 +1,5 @@
 import { allows } from './access';
-import { api, type Cluster, type Session } from './api';
+import { api, type Cluster, type Feature, type ManagedResource, type Session } from './api';
 
 class ClusterStore {
 	list = $state<Cluster[]>([]);
@@ -26,6 +26,23 @@ class ClusterStore {
 	/** Whether a write is possible: the cluster is not read-only and the key allows it. */
 	isWritable(id: string, action: string): boolean {
 		return this.get(id)?.read_only === false && this.can(id, action);
+	}
+
+	/** Whether an optional feature is on. */
+	feature(name: Feature): boolean {
+		return this.session?.features?.includes(name) ?? false;
+	}
+
+	/** Whether an outside process rewrites this resource on the cluster, so a change made here will not last. */
+	managed(id: string, resource: ManagedResource): boolean {
+		return this.get(id)?.managed?.includes(resource) ?? false;
+	}
+
+	/** The sentence telling a change to this resource will not last, or null when Galley owns it. */
+	managedWarning(id: string, resource: ManagedResource): string | null {
+		if (!this.managed(id, resource)) return null;
+		const note = this.get(id)?.managed_note;
+		return `The ${resource} of this cluster are rewritten from elsewhere${note ? ` (${note})` : ''}: a change made here lasts until the next rewrite. Make it where they are maintained to keep it.`;
 	}
 
 	reset(): void {

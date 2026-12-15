@@ -131,7 +131,9 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 		}
 		start := time.Now()
 		status, err := s.resolver.call(r.Context(), t.c, u.key, http.MethodPost, "/keys", body, &out)
-		s.audit(r, t.c, http.MethodPost, "/keys", status, time.Since(start))
+		// The activity log keeps what the key may do, never its value.
+		logged, _ := json.Marshal(map[string]any{"description": description, "actions": t.actions, "collections": req.Collections, "expires_at": req.ExpiresAt})
+		s.record(r, t.c, http.MethodPost, "/keys", "", status, time.Since(start), logged, false)
 		if err != nil || status >= 300 {
 			s.rollback(r, u.key, created)
 			message := "Typesense refused to create the key on " + t.c.Name
@@ -163,7 +165,7 @@ func (s *Server) rollback(r *http.Request, key string, created []createdKey) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 		status, err := s.resolver.call(ctx, c, key, http.MethodDelete, path, nil, nil)
 		cancel()
-		s.audit(r, c, http.MethodDelete, path, status, time.Since(start))
+		s.record(r, c, http.MethodDelete, path, "", status, time.Since(start), nil, false)
 		if err != nil || status >= 300 {
 			s.logger.Error("rollback failed: delete this key by hand", "cluster", c.ID, "key_id", k.ID)
 		}

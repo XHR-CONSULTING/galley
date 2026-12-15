@@ -32,7 +32,7 @@
 	const clusterId = $derived(page.params.cluster ?? '');
 	const current = $derived(clusters.get(clusterId));
 	const base = $derived(`/c/${clusterId}`);
-	const groups = $derived(navGroups(clusters.can(clusterId, 'keys:list'), clusters.can(clusterId, 'stats.json:list'), clusters.get(clusterId)?.search_proxy));
+	const groups = $derived(navGroups(clusterId));
 	const identity = $derived(clusters.session?.identity);
 	const role = $derived(current?.role ? (clusters.session?.roles.find((r) => r.id === current.role)?.label ?? current.role) : 'Custom');
 	const env = $derived(envStyles[current?.env ?? 'dev'] ?? envStyles.dev);

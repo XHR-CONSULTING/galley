@@ -1,4 +1,5 @@
 import type { Collection } from './api';
+import { baseName } from './collections';
 
 /** How the records of a collection are shown, kept per browser. */
 export type DisplayPrefs = {
@@ -18,7 +19,7 @@ const STORAGE_KEY = 'galley.display';
  * they survive a rebuild and apply to every language.
  */
 export function displayKey(collection: string): string {
-	return collection.replace(/_\d{10,}$/, '').replace(/_[a-z]{2}$/, '');
+	return baseName(collection).replace(/_[a-z]{2}$/, '');
 }
 
 function readAll(): Record<string, Partial<DisplayPrefs>> {

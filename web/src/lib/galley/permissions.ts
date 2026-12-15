@@ -79,6 +79,14 @@ export const RESOURCES: Resource[] = [
 		all: ['presets:*']
 	},
 	{
+		id: 'stemming',
+		label: 'Stemming',
+		hint: 'Dictionaries mapping words to their root',
+		read: ['stemming/dictionaries:list', 'stemming/dictionaries:get'],
+		write: ['stemming/dictionaries:create', 'stemming/dictionaries:delete'],
+		all: ['stemming/dictionaries:*']
+	},
+	{
 		id: 'analytics',
 		label: 'Analytics',
 		hint: 'Rules, and the click or conversion events applications send',

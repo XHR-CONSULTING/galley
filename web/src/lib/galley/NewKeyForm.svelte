@@ -313,7 +313,7 @@
 
 			<div class="grid gap-1.5">
 				<Label for="key-extra">Other actions <span class="font-normal text-muted-foreground">· optional</span></Label>
-				<Input id="key-extra" bind:value={extra} placeholder="stemming:*, nl_search_models:list" class="font-mono text-xs" />
+				<Input id="key-extra" bind:value={extra} placeholder="nl_search_models:list, conversations:*" class="font-mono text-xs" />
 			</div>
 
 			<details class="text-xs text-muted-foreground">

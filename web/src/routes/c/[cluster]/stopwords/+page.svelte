@@ -19,6 +19,7 @@
 	import { confirmDelete } from '#lib/galley/confirm.svelte.js';
 	import { plural } from '#lib/galley/format.js';
 	import PageHeader from '#lib/galley/PageHeader.svelte';
+	import ManagedNotice from '#lib/galley/ManagedNotice.svelte';
 	import EmptyState from '#lib/galley/EmptyState.svelte';
 	import MasterDetail from '#lib/galley/MasterDetail.svelte';
 	import DetailHeader from '#lib/galley/DetailHeader.svelte';
@@ -100,6 +101,8 @@
 			{#if writable}<Button onclick={() => edit(null)}><Plus /> New set</Button>{/if}
 		{/snippet}
 	</PageHeader>
+
+	<ManagedNotice {cluster} resource="stopwords" />
 
 	{#if error}<Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>{/if}
 

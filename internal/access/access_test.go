@@ -85,6 +85,35 @@ func TestEditorExtendsViewer(t *testing.T) {
 	}
 }
 
+func TestCuratorTunesRelevanceOnly(t *testing.T) {
+	viewer, _ := RoleByID("viewer")
+	curator, ok := RoleByID("curator")
+	if !ok || curator.For != KindUser {
+		t.Fatal("no curator role for people")
+	}
+	for _, a := range viewer.Actions {
+		if !Allows(curator.Actions, a) {
+			t.Errorf("curator misses %s", a)
+		}
+	}
+	for _, a := range []string{"synonym_sets/items:upsert", "curation_sets:upsert", "stopwords:upsert", "presets:upsert", "presets:delete"} {
+		if !Allows(curator.Actions, a) {
+			t.Errorf("curator misses %s", a)
+		}
+	}
+	for _, a := range []string{"documents:create", "documents:delete", "documents:import", "aliases:upsert", "collections:update", "keys:create"} {
+		if Allows(curator.Actions, a) {
+			t.Errorf("curator can %s", a)
+		}
+	}
+	if got := RoleOf(KindUser, curator.Actions); got != "curator" {
+		t.Fatalf("got %q", got)
+	}
+	if got := RoleOf(KindApp, curator.Actions); got != "" {
+		t.Fatalf("an application key matched %q", got)
+	}
+}
+
 func TestNewValueAvoidsTakenPrefixes(t *testing.T) {
 	v, err := NewValue(nil)
 	if err != nil || len(v) != valueLength {

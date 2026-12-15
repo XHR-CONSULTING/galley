@@ -8,6 +8,19 @@ export function plural(n: number, singular: string, pluralForm = `${singular}s`)
 	return `${count(n)} ${n === 1 ? singular : pluralForm}`;
 }
 
+/** A name made of lowercase letters, digits and sep, accents dropped: slug("Star Quest 2") is "star-quest-2". */
+export function slug(text: string, sep = '-', fallback = 'item'): string {
+	const out = text
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, sep)
+		.split(sep)
+		.filter(Boolean)
+		.join(sep);
+	return out || fallback;
+}
+
 export function bytes(n: number | string | undefined): string {
 	if (n === undefined) return '–';
 	let value = Number(n);

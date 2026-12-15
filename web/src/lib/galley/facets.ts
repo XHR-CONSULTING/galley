@@ -7,6 +7,11 @@ export function facetFields(collection: Collection): string[] {
 	return collection.fields.filter((f) => f.facet && !f.name.includes('*')).map((f) => f.name);
 }
 
+/** Fields a query can search: indexed strings, wildcard patterns excluded. */
+export function searchableFields(collection: Collection): string[] {
+	return collection.fields.filter((f) => (f.type === 'string' || f.type === 'string[]') && f.index !== false && !f.name.includes('*')).map((f) => f.name);
+}
+
 /** filter_by clause of the selected facet values, leaving one field out for its own counts. */
 export function facetClause(selected: Selection, except?: string): string {
 	return Object.entries(selected)
