@@ -15,7 +15,7 @@
 	import { api, ts, errorMessage, type Alias, type Cluster, type Collection, type CreatedKey, type Role } from './api';
 	import { confirm } from './confirm.svelte';
 	import { envStyles } from './format';
-	import { KNOWN_ACTIONS, LEVELS, RESOURCES, actionsOf, canSignIn, levelOf, type Level, type Resource } from './permissions';
+	import { KNOWN_ACTIONS, LEVELS, RESOURCES, actionsOf, canSignIn, grantsWrite, levelOf, type Level, type Resource } from './permissions';
 	import { cn } from '#lib/utils.js';
 
 	let {
@@ -91,8 +91,7 @@
 		if (mode === 'advanced') {
 			const set = new Set(advancedActions);
 			for (const r of RESOURCES) {
-				const l = levelOf(r, set);
-				if (r.danger && (l === 'write' || l === 'all')) out.push(`${r.label}: ${r.danger.toLowerCase()}`);
+				if (r.danger && grantsWrite(r, set)) out.push(`${r.label}: ${r.danger.toLowerCase()}`);
 			}
 			const unknown = extraActions.filter((a) => !KNOWN_ACTIONS.has(a));
 			if (unknown.length) out.push(`Not in the Typesense action list, check the spelling: ${unknown.join(', ')}`);

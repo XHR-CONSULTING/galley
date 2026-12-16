@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KNOWN_ACTIONS, LEVELS, RESOURCES, actionsOf, canSignIn, levelOf, type Level, type Resource } from './permissions';
+import { KNOWN_ACTIONS, LEVELS, RESOURCES, actionsOf, canSignIn, grantsWrite, levelOf, type Level, type Resource } from './permissions';
 
 // Action sets of the built-in roles, copied from internal/access/access.go.
 const viewer = [
@@ -158,6 +158,18 @@ describe('levelOf', () => {
 		expect(levelOf(resource('documents'), new Set(['documents:serch']))).toBe('none');
 	});
 
+	// A write action on top of the read set is not plain 'read': the key form would not warn about it.
+	it('reads the full read set plus some write actions as custom', () => {
+		expect(levelOf(resource('collections'), new Set(['collections:list', 'collections:get', 'collections:delete']))).toBe('custom');
+	});
+
+	it('tells when actions allow a write, alone or through a wildcard', () => {
+		const collections = resource('collections');
+		expect(grantsWrite(collections, new Set(['collections:list', 'collections:get']))).toBe(false);
+		expect(grantsWrite(collections, new Set(['collections:delete']))).toBe(true);
+		expect(grantsWrite(collections, new Set(['collections:*']))).toBe(true);
+		expect(grantsWrite(collections, new Set(['*']))).toBe(true);
+	});
 
 	describe('built-in roles', () => {
 		it('shows the viewer role as read everywhere except analytics and keys', () => {
@@ -180,6 +192,8 @@ describe('levelOf', () => {
 			expect(levels(editor)).toMatchObject({
 				documents: 'write',
 				collections: 'read',
+				// aliases:upsert without aliases:delete: neither read only nor full write.
+				aliases: 'custom',
 				synonyms: 'all',
 				curations: 'all',
 				stopwords: 'all',
