@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/XHR-CONSULTING/galley/security/advisories/new
+    about: Privately, so that it can be fixed before it is public.
+  - name: Typesense questions
+    url: https://typesense.org/docs/
+    about: For questions about Typesense itself rather than Galley.
