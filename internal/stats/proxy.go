@@ -18,8 +18,8 @@ import (
 	"github.com/XHR-CONSULTING/galley/internal/config"
 )
 
-// The search proxy serves Prometheus counters on
-// /metrics. Galley reads every replica at each sample and keeps what each
+// A search proxy in front of a cluster serves Prometheus counters on /metrics,
+// named as docs/search-proxy.md describes. Galley reads every replica at each sample and keeps what each
 // counter grew by, so a minute holds the requests of that minute.
 //
 // Keys of ProxyBucket.C, the deltas of the minute summed over the replicas:
@@ -31,7 +31,8 @@ import (
 //	nohits                           searches without hits
 //	stale                            presets kept because Typesense could not refresh them
 const (
-	proxyPrefix = "search_proxy_"
+	// DefaultProxyPrefix starts the proxy's metric names unless the cluster sets search_proxy_prefix.
+	DefaultProxyPrefix = "search_proxy_"
 	// A replica not seen for this long is forgotten: its next reading starts again from scratch.
 	proxyForget = 5 * time.Minute
 )
@@ -51,8 +52,8 @@ func (p *ProxyBucket) merge(o *ProxyBucket) {
 }
 
 // proxyKey maps a sample of the proxy to a key of ProxyBucket.C, or "" for the samples Galley does not keep.
-func proxyKey(name string, labels map[string]string) string {
-	name, ok := strings.CutPrefix(name, proxyPrefix)
+func proxyKey(prefix, name string, labels map[string]string) string {
+	name, ok := strings.CutPrefix(name, prefix)
 	if !ok {
 		return ""
 	}
@@ -74,20 +75,20 @@ func proxyKey(name string, labels map[string]string) string {
 }
 
 // parseProxyMetrics reads the Prometheus text format and sums the samples Galley keeps by key.
-func parseProxyMetrics(r io.Reader) (map[string]float64, error) {
+func parseProxyMetrics(r io.Reader, prefix string) (map[string]float64, error) {
 	out := map[string]float64{}
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
-		if line == "" || line[0] == '#' || !strings.HasPrefix(line, proxyPrefix) {
+		if line == "" || line[0] == '#' || !strings.HasPrefix(line, prefix) {
 			continue
 		}
 		name, labels, value, err := parseSample(line)
 		if err != nil {
 			return nil, err
 		}
-		if key := proxyKey(name, labels); key != "" && !math.IsNaN(value) {
+		if key := proxyKey(prefix, name, labels); key != "" && !math.IsNaN(value) {
 			out[key] += value
 		}
 	}
@@ -154,6 +155,13 @@ func parseSample(line string) (name string, labels map[string]string, value floa
 	return name, labels, value, nil
 }
 
+func proxyPrefix(cl config.Cluster) string {
+	if cl.SearchProxyPrefix != "" {
+		return cl.SearchProxyPrefix
+	}
+	return DefaultProxyPrefix
+}
+
 // proxyTargets returns one /metrics URL per address the host of raw resolves to.
 func proxyTargets(ctx context.Context, raw string) ([]string, error) {
 	u, err := url.Parse(raw)
@@ -199,7 +207,7 @@ func (c *Collector) sampleProxy(ctx context.Context, cl config.Cluster) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			readings[i], _ = c.readProxy(ctx, t)
+			readings[i], _ = c.readProxy(ctx, t, proxyPrefix(cl))
 		}()
 	}
 	wg.Wait()
@@ -270,7 +278,7 @@ func dropZeros(delta map[string]float64) {
 	}
 }
 
-func (c *Collector) readProxy(ctx context.Context, target string) (map[string]float64, error) {
+func (c *Collector) readProxy(ctx context.Context, target, prefix string) (map[string]float64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
@@ -283,7 +291,7 @@ func (c *Collector) readProxy(ctx context.Context, target string) (map[string]fl
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: HTTP %d", target, resp.StatusCode)
 	}
-	return parseProxyMetrics(io.LimitReader(resp.Body, 4<<20))
+	return parseProxyMetrics(io.LimitReader(resp.Body, 4<<20), prefix)
 }
 
 // ProxyResult is the search proxy over a range, from the same buckets as the cluster statistics.

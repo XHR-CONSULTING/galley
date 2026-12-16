@@ -26,6 +26,7 @@ import (
 //	GALLEY_CLUSTER_<ID>_READ_ONLY  true or false (default false)
 //	GALLEY_CLUSTER_<ID>_NODES      comma-separated URLs of each node (default: URL alone)
 //	GALLEY_CLUSTER_<ID>_SEARCH_PROXY  /metrics URL of the search proxy in front of the cluster (optional)
+//	GALLEY_CLUSTER_<ID>_SEARCH_PROXY_PREFIX  prefix of its metric names (default search_proxy_)
 //	GALLEY_CLUSTER_<ID>_KUBERNETES_NAMESPACE  namespace of the Typesense pods, to read their containers' CPU and memory (optional)
 //	GALLEY_CLUSTER_<ID>_KUBERNETES_CONTAINER  name of the Typesense container in those pods (default typesense)
 //	GALLEY_CLUSTER_<ID>_MANAGED       comma-separated resources an outside process rewrites: synonyms, curations, presets, stopwords, documents
@@ -70,12 +71,13 @@ func FromEnv(lookup func(string) (string, bool)) (*Config, error) {
 	for _, id := range list(get("GALLEY_CLUSTERS")) {
 		prefix := "GALLEY_CLUSTER_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_"
 		cl := Cluster{
-			ID:          id,
-			Name:        get(prefix + "NAME"),
-			URL:         get(prefix + "URL"),
-			APIKey:      get(prefix + "API_KEY"),
-			Env:         get(prefix + "ENV"),
-			SearchProxy: get(prefix + "SEARCH_PROXY"),
+			ID:                id,
+			Name:              get(prefix + "NAME"),
+			URL:               get(prefix + "URL"),
+			APIKey:            get(prefix + "API_KEY"),
+			Env:               get(prefix + "ENV"),
+			SearchProxy:       get(prefix + "SEARCH_PROXY"),
+			SearchProxyPrefix: get(prefix + "SEARCH_PROXY_PREFIX"),
 
 			KubernetesNamespace: get(prefix + "KUBERNETES_NAMESPACE"),
 			KubernetesContainer: get(prefix + "KUBERNETES_CONTAINER"),

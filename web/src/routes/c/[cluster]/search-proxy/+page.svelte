@@ -53,7 +53,7 @@
 	});
 	onDestroy(() => clearInterval(timer));
 
-	// Same values as the result label of search_proxy_typesense_requests_total.
+	// Known values of the result label of <prefix>typesense_requests_total (docs/search-proxy.md); others show as they are.
 	const RESULTS: { key: string; label: string; color: string }[] = [
 		{ key: 'ok', label: 'Answered', color: 'var(--series-1)' },
 		{ key: 'refused', label: 'Refused (400, 404)', color: 'var(--series-3)' },
@@ -75,7 +75,13 @@
 
 	const codePoints = $derived(series((p) => ['2', '4', '5'].map((c) => p.codes[`${c}xx`] ?? 0)));
 	const latencyPoints = $derived(series((p) => [p.p50, p.p95, p.typesense_p95.search ?? null]));
-	const results = $derived(RESULTS.filter((r) => points.some((p) => p.typesense[r.key])));
+	const OTHER_COLORS = ['var(--series-2)', 'var(--muted-foreground)'];
+	const results = $derived.by(() => {
+		const seen = new Set(points.flatMap((p) => Object.keys(p.typesense).filter((k) => p.typesense[k])));
+		const known = RESULTS.filter((r) => seen.has(r.key));
+		const other = [...seen].filter((k) => !RESULT_LABEL[k]).sort().map((key, i) => ({ key, label: key, color: OTHER_COLORS[i % OTHER_COLORS.length] }));
+		return [...known, ...other];
+	});
 	const typesensePoints = $derived(series((p) => results.map((r) => p.typesense[r.key] ?? 0)));
 	const noHitPoints = $derived(series((p) => [p.no_hits]));
 	const replicaPoints = $derived(series((p) => [p.replicas]));
@@ -134,7 +140,7 @@
 		{@render tile('Requests', count(Math.round(total)), `${count(Math.round(errors4xx))} refused searches (4xx)`)}
 		{@render tile('Failed searches (5xx)', pct(errors5xx), `${count(Math.round(errors5xx))} requests`, errors5xx ? 'text-destructive' : '')}
 		{@render tile('Latency, 95th percentile', proxy?.p95 != null ? fmtMs(proxy.p95) : '–', proxy?.p50 != null ? `median ${fmtMs(proxy.p50)}` : 'no request')}
-		{@render tile('Searches without hits', count(Math.round(proxy?.no_hits ?? 0)), 'never cached, each one reaches Typesense')}
+		{@render tile('Searches without hits', count(Math.round(proxy?.no_hits ?? 0)), 'searches that found no document')}
 	</section>
 
 	{#if proxy}
@@ -202,7 +208,7 @@
 					<Table.Body>
 						{#each proxy.requests ?? [] as r (r.keys.join('|'))}
 							<Table.Row>
-								<Table.Cell class="font-mono text-xs">{r.keys[0] === 'unknown' ? 'other paths' : `/search/${r.keys[0]}`}</Table.Cell>
+								<Table.Cell class="font-mono text-xs">{r.keys[0] === 'unknown' ? 'other paths' : r.keys[0]}</Table.Cell>
 								<Table.Cell class="text-muted-foreground">{r.keys[1]}</Table.Cell>
 								<Table.Cell class="tabular-nums {codeClass(r.keys[2])}">{r.keys[2]}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{count(Math.round(r.count))}</Table.Cell>
@@ -239,7 +245,7 @@
 		{#if proxy.stale}
 			<Alert.Root>
 				<Alert.Description>
-					Typesense could not refresh the search settings {count(Math.round(proxy.stale))} times in this range: the proxy kept the previous ones meanwhile.
+					The proxy could not refresh its settings from Typesense {count(Math.round(proxy.stale))} times in this range, and kept the previous ones meanwhile.
 				</Alert.Description>
 			</Alert.Root>
 		{/if}

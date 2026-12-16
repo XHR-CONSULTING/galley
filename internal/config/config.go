@@ -25,6 +25,9 @@ type Cluster struct {
 	// the cluster, if any. Every address its host resolves to is read, so a
 	// headless service reaches each replica.
 	SearchProxy string `json:"search_proxy"`
+	// SearchProxyPrefix is the prefix of the proxy's metric names, search_proxy_ when empty. See
+	// docs/search-proxy.md for the metrics Galley reads.
+	SearchProxyPrefix string `json:"search_proxy_prefix"`
 	// KubernetesNamespace is the namespace of the Typesense pods when Galley runs in the same Kubernetes cluster: it
 	// reads the CPU and memory of each node's container from the metrics API, as kubectl top does. Typesense itself
 	// only reports the CPU of the whole machine. Each node's pod is the first label of its host name.
