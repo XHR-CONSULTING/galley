@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
 	plugins: [
@@ -20,5 +20,11 @@ export default defineConfig({
 	],
 	server: {
 		proxy: { '/api': 'http://127.0.0.1:8120' }
+	},
+	test: {
+		include: ['src/**/*.test.ts'],
+		environment: 'node',
+		// Dates are formatted the same on every machine.
+		env: { TZ: 'UTC' }
 	}
 });
