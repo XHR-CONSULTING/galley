@@ -138,9 +138,14 @@ export function levelOf(r: Resource, actions: Set<string>): Level | 'custom' {
 	if (actions.has('*') || r.all.every((a) => actions.has(a))) return 'all';
 	const has = (list: string[]) => list.length > 0 && list.every((a) => covers(actions, a));
 	if (has(r.read) && (r.write.length === 0 ? false : has(r.write))) return 'write';
-	if (has(r.read)) return 'read';
+	if (has(r.read)) return grantsWrite(r, actions) ? 'custom' : 'read';
 	const any = [...r.read, ...r.write, ...r.all].some((a) => actions.has(a));
 	return any ? 'custom' : 'none';
+}
+
+/** Whether the actions allow at least one write on the resource, alone or with others. */
+export function grantsWrite(r: Resource, actions: Set<string>): boolean {
+	return [...r.write, ...r.all].some((a) => covers(actions, a));
 }
 
 /** Every action the catalog knows, to tell them apart from extra ones typed by hand. */
