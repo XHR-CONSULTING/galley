@@ -1,0 +1,46 @@
+# Galley in one command, with a Typesense and a few public-domain books to play with.
+#
+#   docker compose -f examples/demo/compose.yaml up --build
+#
+# then open http://localhost:8120 and sign in with the key: galley-demo-admin-key
+#
+# Demo only: the admin key and the session secret below are public. Never reuse them.
+name: galley-demo
+
+services:
+  typesense:
+    image: typesense/typesense:${TYPESENSE_VERSION:-30.2}
+    command: ["--data-dir", "/data", "--api-key", "galley-demo-admin-key", "--enable-cors"]
+    volumes:
+      - typesense-data:/data
+
+  seed:
+    image: curlimages/curl:8.11.1
+    entrypoint: ["sh", "/seed/seed.sh"]
+    environment:
+      TYPESENSE_URL: http://typesense:8108
+      TYPESENSE_API_KEY: galley-demo-admin-key
+    volumes:
+      - ./:/seed:ro
+    depends_on:
+      - typesense
+
+  galley:
+    build: ../..
+    ports:
+      - "127.0.0.1:8120:8120"
+    environment:
+      GALLEY_SESSION_SECRET: demo-only-session-secret-do-not-reuse-0123456789
+      GALLEY_CLUSTERS: demo
+      GALLEY_CLUSTER_DEMO_NAME: Demo
+      GALLEY_CLUSTER_DEMO_URL: http://typesense:8108
+      GALLEY_CLUSTER_DEMO_API_KEY: galley-demo-admin-key
+    volumes:
+      - galley-data:/data
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+
+volumes:
+  typesense-data:
+  galley-data:
