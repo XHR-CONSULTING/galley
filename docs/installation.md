@@ -17,13 +17,7 @@ Every setting is described in [Configuration](configuration.md).
 
 ## Docker
 
-Galley is not published to an image registry: you build the image from a release, in one command, and Docker fetches the sources from GitHub. Pick the latest version on the [releases page](https://github.com/XHR-CONSULTING/galley/releases).
-
-```bash
-docker build -t galley:0.6.0 --build-arg VERSION=v0.6.0 https://github.com/XHR-CONSULTING/galley.git#v0.6.0
-```
-
-Then run it:
+Each release, from 0.6.0 on, is published on the GitHub Container Registry for amd64 and arm64: `ghcr.io/xhr-consulting/galley`. Pick the latest version on the [releases page](https://github.com/XHR-CONSULTING/galley/releases), and use that fixed version rather than `latest` in production.
 
 ```bash
 docker run -d --name galley -p 8120:8120 \
@@ -32,7 +26,7 @@ docker run -d --name galley -p 8120:8120 \
   -e GALLEY_CLUSTER_MAIN_URL=http://typesense.example.com:8108 \
   -e GALLEY_CLUSTER_MAIN_API_KEY='<your Typesense admin key>' \
   -v galley-data:/data \
-  galley:0.6.0
+  ghcr.io/xhr-consulting/galley:0.6.0
 ```
 
 Open <http://localhost:8120> and sign in with the admin key, then follow [the first sign-in](access.md#the-first-sign-in).
@@ -41,15 +35,18 @@ Typesense running on your own machine? From inside the container, `localhost` is
 
 The image runs as a non-root user, listens on `0.0.0.0:8120`, and keeps its data in `/data`: mount a volume there so the statistics survive a restart.
 
+To build the image yourself instead, from a release tag, Docker fetches the sources from GitHub:
+
+```bash
+docker build -t galley:0.6.0 --build-arg VERSION=v0.6.0 https://github.com/XHR-CONSULTING/galley.git#v0.6.0
+```
+
 ## Docker Compose
 
 ```yaml
 services:
   galley:
-    build:
-      context: https://github.com/XHR-CONSULTING/galley.git#v0.6.0
-      args: { VERSION: v0.6.0 }
-    image: galley:0.6.0
+    image: ghcr.io/xhr-consulting/galley:0.6.0
     ports: ["8120:8120"]
     environment:
       GALLEY_SESSION_SECRET: ${GALLEY_SESSION_SECRET}
@@ -72,7 +69,7 @@ The secrets come from a `.env` file next to the compose file, or from your shell
 
 ## Kubernetes
 
-Build the image as above, push it to the registry your cluster pulls from, then deploy it. A minimal setup: a Secret, a Deployment with a volume for the statistics, and a Service. Put your usual Ingress and TLS in front of it.
+A minimal setup: a Secret, a Deployment with a volume for the statistics, and a Service. Put your usual Ingress and TLS in front of it.
 
 ```yaml
 apiVersion: v1
@@ -109,7 +106,7 @@ spec:
     spec:
       containers:
         - name: galley
-          image: registry.example.com/galley:0.6.0   # built from v0.6.0 and pushed to your registry
+          image: ghcr.io/xhr-consulting/galley:0.6.0
           ports: [{ containerPort: 8120 }]
           env:
             - { name: GALLEY_CLUSTERS, value: main }

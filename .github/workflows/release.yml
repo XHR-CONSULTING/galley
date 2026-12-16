@@ -1,16 +1,28 @@
 name: Release
 
-# Push a tag such as v0.7.0 to create its GitHub release, with the notes of that version from CHANGELOG.md.
-# No image or binary is published: Galley is built from the tag (see docs/installation.md).
+# Push a tag such as v0.7.0 to:
+# - create its GitHub release, with the notes of that version from CHANGELOG.md;
+# - publish the image ghcr.io/<owner>/galley:<version> (and :latest for a stable version), for amd64 and arm64.
+# Run it by hand with an existing tag to build that tag's image only.
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag whose image to build, e.g. v0.6.0
+        required: true
 
 permissions:
   contents: write
+  packages: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -18,12 +30,45 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=${GITHUB_REF_NAME#v}
+          version=${TAG#v}
           # The notes are the section of CHANGELOG.md for this version, without the links at the bottom.
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ || /^\[[^]]*\]: / {on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || { echo "No section for $version in CHANGELOG.md"; exit 1; }
           # Relative links such as docs/search-proxy.md point to the files of that tag.
-          perl -pi -e 's#\]\((?!https?:|\#)([^)]+)\)#](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{GITHUB_REF_NAME}/$1)#g' notes.md
-          flags=(--title "Galley $GITHUB_REF_NAME" --notes-file notes.md --verify-tag)
+          perl -pi -e 's#\]\((?!https?:|\#)([^)]+)\)#](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{TAG}/$1)#g' notes.md
+          flags=(--title "Galley $TAG" --notes-file notes.md --verify-tag)
           [[ "$version" == *-* ]] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}"
+          gh release create "$TAG" "${flags[@]}"
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+          # latest only for a stable version, never for a pre-release such as v1.0.0-rc.1
+          flavor: latest=auto
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: VERSION=${{ env.TAG }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -4,6 +4,10 @@ Every change users will notice, version by version. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- Each release publishes its image on the GitHub Container Registry, `ghcr.io/xhr-consulting/galley`, for amd64 and arm64, from 0.6.0 on.
+
 ## [0.6.0] - 2026-12-16
 
 The first version published on GitHub, under the Apache License 2.0.

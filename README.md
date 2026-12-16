@@ -85,13 +85,7 @@ The admin key in the configuration is only used to recognise keys at sign-in, to
 
 ## Install
 
-Build the image of the latest release with Docker, which fetches the sources from GitHub:
-
-```bash
-docker build -t galley:0.6.0 --build-arg VERSION=v0.6.0 https://github.com/XHR-CONSULTING/galley.git#v0.6.0
-```
-
-then run it, with the URL and the admin key of your Typesense:
+With Docker, replacing the URL and the admin key with those of your Typesense:
 
 ```bash
 docker run -d --name galley -p 8120:8120 \
@@ -100,7 +94,7 @@ docker run -d --name galley -p 8120:8120 \
   -e GALLEY_CLUSTER_MAIN_URL=http://typesense.example.com:8108 \
   -e GALLEY_CLUSTER_MAIN_API_KEY='<your Typesense admin key>' \
   -v galley-data:/data \
-  galley:0.6.0
+  ghcr.io/xhr-consulting/galley:0.6.0
 ```
 
 Then open <http://localhost:8120> and sign in with the admin key, once, to create a key for each person. A new session secret is generated each time this command runs, which signs everyone out: for a lasting setup, generate it once and keep it with your secrets.
