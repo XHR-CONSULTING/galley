@@ -1,0 +1,15 @@
+{
+  "name": "books_v1",
+  "fields": [
+    { "name": "title", "type": "string" },
+    { "name": "author", "type": "string", "facet": true },
+    { "name": "year", "type": "int32", "facet": true },
+    { "name": "genres", "type": "string[]", "facet": true },
+    { "name": "language", "type": "string", "facet": true },
+    { "name": "pages", "type": "int32" },
+    { "name": "rating", "type": "float", "facet": true },
+    { "name": "in_stock", "type": "bool", "facet": true }
+  ],
+  "default_sorting_field": "pages",
+  "synonym_sets": ["books"]
+}

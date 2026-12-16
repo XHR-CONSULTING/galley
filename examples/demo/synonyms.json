@@ -1,0 +1,6 @@
+{
+  "items": [
+    { "id": "sci-fi", "synonyms": ["science fiction", "sci-fi", "sf"] },
+    { "id": "scary", "root": "horror", "synonyms": ["scary", "spooky"] }
+  ]
+}

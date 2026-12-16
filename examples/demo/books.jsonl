@@ -1,0 +1,60 @@
+{"id": "1", "title": "Pride and Prejudice", "author": "Jane Austen", "year": 1813, "genres": ["romance", "classic"], "language": "en", "pages": 753, "rating": 4.7, "in_stock": true}
+{"id": "2", "title": "Emma", "author": "Jane Austen", "year": 1815, "genres": ["romance", "classic"], "language": "en", "pages": 188, "rating": 3.5, "in_stock": true}
+{"id": "3", "title": "Persuasion", "author": "Jane Austen", "year": 1817, "genres": ["romance", "classic"], "language": "en", "pages": 838, "rating": 4.2, "in_stock": true}
+{"id": "4", "title": "Frankenstein", "author": "Mary Shelley", "year": 1818, "genres": ["science fiction", "gothic"], "language": "en", "pages": 529, "rating": 3.5, "in_stock": true}
+{"id": "5", "title": "Moby-Dick", "author": "Herman Melville", "year": 1851, "genres": ["adventure", "classic"], "language": "en", "pages": 233, "rating": 3.7, "in_stock": true}
+{"id": "6", "title": "Jane Eyre", "author": "Charlotte Brontë", "year": 1847, "genres": ["romance", "gothic"], "language": "en", "pages": 211, "rating": 4.6, "in_stock": false}
+{"id": "7", "title": "Wuthering Heights", "author": "Emily Brontë", "year": 1847, "genres": ["romance", "gothic"], "language": "en", "pages": 547, "rating": 4.3, "in_stock": true}
+{"id": "8", "title": "Great Expectations", "author": "Charles Dickens", "year": 1861, "genres": ["classic", "coming of age"], "language": "en", "pages": 216, "rating": 4.2, "in_stock": true}
+{"id": "9", "title": "A Tale of Two Cities", "author": "Charles Dickens", "year": 1859, "genres": ["historical", "classic"], "language": "en", "pages": 542, "rating": 3.5, "in_stock": true}
+{"id": "10", "title": "Oliver Twist", "author": "Charles Dickens", "year": 1838, "genres": ["classic", "social"], "language": "en", "pages": 683, "rating": 4.0, "in_stock": true}
+{"id": "11", "title": "David Copperfield", "author": "Charles Dickens", "year": 1850, "genres": ["classic", "coming of age"], "language": "en", "pages": 1259, "rating": 3.8, "in_stock": true}
+{"id": "12", "title": "The Adventures of Sherlock Holmes", "author": "Arthur Conan Doyle", "year": 1892, "genres": ["mystery", "short stories"], "language": "en", "pages": 460, "rating": 3.5, "in_stock": true}
+{"id": "13", "title": "The Hound of the Baskervilles", "author": "Arthur Conan Doyle", "year": 1902, "genres": ["mystery"], "language": "en", "pages": 474, "rating": 3.9, "in_stock": true}
+{"id": "14", "title": "Dracula", "author": "Bram Stoker", "year": 1897, "genres": ["horror", "gothic"], "language": "en", "pages": 218, "rating": 4.2, "in_stock": true}
+{"id": "15", "title": "The Picture of Dorian Gray", "author": "Oscar Wilde", "year": 1890, "genres": ["gothic", "philosophical"], "language": "en", "pages": 1106, "rating": 4.4, "in_stock": true}
+{"id": "16", "title": "The Time Machine", "author": "H. G. Wells", "year": 1895, "genres": ["science fiction"], "language": "en", "pages": 733, "rating": 4.1, "in_stock": true}
+{"id": "17", "title": "The War of the Worlds", "author": "H. G. Wells", "year": 1898, "genres": ["science fiction"], "language": "en", "pages": 830, "rating": 3.8, "in_stock": true}
+{"id": "18", "title": "The Invisible Man", "author": "H. G. Wells", "year": 1897, "genres": ["science fiction"], "language": "en", "pages": 589, "rating": 3.5, "in_stock": true}
+{"id": "19", "title": "Treasure Island", "author": "Robert Louis Stevenson", "year": 1883, "genres": ["adventure"], "language": "en", "pages": 1103, "rating": 4.6, "in_stock": true}
+{"id": "20", "title": "Strange Case of Dr Jekyll and Mr Hyde", "author": "Robert Louis Stevenson", "year": 1886, "genres": ["horror", "gothic"], "language": "en", "pages": 679, "rating": 4.3, "in_stock": false}
+{"id": "21", "title": "Alice's Adventures in Wonderland", "author": "Lewis Carroll", "year": 1865, "genres": ["fantasy", "children"], "language": "en", "pages": 1138, "rating": 4.0, "in_stock": true}
+{"id": "22", "title": "Through the Looking-Glass", "author": "Lewis Carroll", "year": 1871, "genres": ["fantasy", "children"], "language": "en", "pages": 401, "rating": 4.7, "in_stock": true}
+{"id": "23", "title": "The Adventures of Tom Sawyer", "author": "Mark Twain", "year": 1876, "genres": ["adventure", "coming of age"], "language": "en", "pages": 248, "rating": 4.5, "in_stock": true}
+{"id": "24", "title": "Adventures of Huckleberry Finn", "author": "Mark Twain", "year": 1884, "genres": ["adventure", "classic"], "language": "en", "pages": 732, "rating": 3.9, "in_stock": true}
+{"id": "25", "title": "Little Women", "author": "Louisa May Alcott", "year": 1868, "genres": ["coming of age", "classic"], "language": "en", "pages": 1107, "rating": 4.2, "in_stock": true}
+{"id": "26", "title": "The Call of the Wild", "author": "Jack London", "year": 1903, "genres": ["adventure"], "language": "en", "pages": 281, "rating": 4.7, "in_stock": true}
+{"id": "27", "title": "White Fang", "author": "Jack London", "year": 1906, "genres": ["adventure"], "language": "en", "pages": 223, "rating": 3.5, "in_stock": true}
+{"id": "28", "title": "Heart of Darkness", "author": "Joseph Conrad", "year": 1899, "genres": ["classic", "philosophical"], "language": "en", "pages": 1273, "rating": 4.8, "in_stock": true}
+{"id": "29", "title": "The Jungle Book", "author": "Rudyard Kipling", "year": 1894, "genres": ["children", "short stories"], "language": "en", "pages": 672, "rating": 4.4, "in_stock": true}
+{"id": "30", "title": "The Wonderful Wizard of Oz", "author": "L. Frank Baum", "year": 1900, "genres": ["fantasy", "children"], "language": "en", "pages": 800, "rating": 3.4, "in_stock": true}
+{"id": "31", "title": "Peter Pan", "author": "J. M. Barrie", "year": 1911, "genres": ["fantasy", "children"], "language": "en", "pages": 434, "rating": 4.3, "in_stock": true}
+{"id": "32", "title": "The Secret Garden", "author": "Frances Hodgson Burnett", "year": 1911, "genres": ["children", "coming of age"], "language": "en", "pages": 536, "rating": 4.5, "in_stock": false}
+{"id": "33", "title": "Anne of Green Gables", "author": "L. M. Montgomery", "year": 1908, "genres": ["children", "coming of age"], "language": "en", "pages": 597, "rating": 4.0, "in_stock": true}
+{"id": "34", "title": "The Scarlet Letter", "author": "Nathaniel Hawthorne", "year": 1850, "genres": ["historical", "classic"], "language": "en", "pages": 1106, "rating": 3.5, "in_stock": true}
+{"id": "35", "title": "Les Misérables", "author": "Victor Hugo", "year": 1862, "genres": ["historical", "classic"], "language": "fr", "pages": 1215, "rating": 3.8, "in_stock": false}
+{"id": "36", "title": "Notre-Dame de Paris", "author": "Victor Hugo", "year": 1831, "genres": ["historical", "gothic"], "language": "fr", "pages": 971, "rating": 4.6, "in_stock": true}
+{"id": "37", "title": "Le Comte de Monte-Cristo", "author": "Alexandre Dumas", "year": 1844, "genres": ["adventure", "historical"], "language": "fr", "pages": 940, "rating": 4.8, "in_stock": true}
+{"id": "38", "title": "Les Trois Mousquetaires", "author": "Alexandre Dumas", "year": 1844, "genres": ["adventure", "historical"], "language": "fr", "pages": 869, "rating": 4.7, "in_stock": false}
+{"id": "39", "title": "Vingt mille lieues sous les mers", "author": "Jules Verne", "year": 1870, "genres": ["science fiction", "adventure"], "language": "fr", "pages": 450, "rating": 3.6, "in_stock": true}
+{"id": "40", "title": "Le Tour du monde en quatre-vingts jours", "author": "Jules Verne", "year": 1872, "genres": ["adventure"], "language": "fr", "pages": 114, "rating": 4.1, "in_stock": true}
+{"id": "41", "title": "De la Terre à la Lune", "author": "Jules Verne", "year": 1865, "genres": ["science fiction"], "language": "fr", "pages": 628, "rating": 3.8, "in_stock": false}
+{"id": "42", "title": "Madame Bovary", "author": "Gustave Flaubert", "year": 1857, "genres": ["classic", "social"], "language": "fr", "pages": 1184, "rating": 3.9, "in_stock": true}
+{"id": "43", "title": "Le Rouge et le Noir", "author": "Stendhal", "year": 1830, "genres": ["classic", "social"], "language": "fr", "pages": 347, "rating": 4.4, "in_stock": true}
+{"id": "44", "title": "Germinal", "author": "Émile Zola", "year": 1885, "genres": ["social", "classic"], "language": "fr", "pages": 1354, "rating": 4.3, "in_stock": true}
+{"id": "45", "title": "Candide", "author": "Voltaire", "year": 1759, "genres": ["philosophical", "satire"], "language": "fr", "pages": 1025, "rating": 4.7, "in_stock": true}
+{"id": "46", "title": "Crime and Punishment", "author": "Fyodor Dostoevsky", "year": 1866, "genres": ["philosophical", "classic"], "language": "en", "pages": 1235, "rating": 3.9, "in_stock": true}
+{"id": "47", "title": "The Brothers Karamazov", "author": "Fyodor Dostoevsky", "year": 1880, "genres": ["philosophical", "classic"], "language": "en", "pages": 302, "rating": 4.1, "in_stock": true}
+{"id": "48", "title": "Anna Karenina", "author": "Leo Tolstoy", "year": 1878, "genres": ["romance", "classic"], "language": "en", "pages": 480, "rating": 3.5, "in_stock": true}
+{"id": "49", "title": "War and Peace", "author": "Leo Tolstoy", "year": 1869, "genres": ["historical", "classic"], "language": "en", "pages": 422, "rating": 3.6, "in_stock": true}
+{"id": "50", "title": "Don Quixote", "author": "Miguel de Cervantes", "year": 1605, "genres": ["satire", "adventure"], "language": "en", "pages": 299, "rating": 3.4, "in_stock": false}
+{"id": "51", "title": "The Odyssey", "author": "Homer", "year": -700, "genres": ["epic", "adventure"], "language": "en", "pages": 297, "rating": 4.7, "in_stock": true}
+{"id": "52", "title": "Gulliver's Travels", "author": "Jonathan Swift", "year": 1726, "genres": ["satire", "adventure"], "language": "en", "pages": 234, "rating": 4.6, "in_stock": true}
+{"id": "53", "title": "Robinson Crusoe", "author": "Daniel Defoe", "year": 1719, "genres": ["adventure"], "language": "en", "pages": 394, "rating": 4.3, "in_stock": true}
+{"id": "54", "title": "The Metamorphosis", "author": "Franz Kafka", "year": 1915, "genres": ["philosophical", "short stories"], "language": "en", "pages": 1323, "rating": 3.9, "in_stock": false}
+{"id": "55", "title": "The Importance of Being Earnest", "author": "Oscar Wilde", "year": 1895, "genres": ["comedy", "play"], "language": "en", "pages": 122, "rating": 4.8, "in_stock": true}
+{"id": "56", "title": "Hamlet", "author": "William Shakespeare", "year": 1603, "genres": ["tragedy", "play"], "language": "en", "pages": 121, "rating": 3.8, "in_stock": false}
+{"id": "57", "title": "Macbeth", "author": "William Shakespeare", "year": 1623, "genres": ["tragedy", "play"], "language": "en", "pages": 155, "rating": 3.9, "in_stock": true}
+{"id": "58", "title": "A Midsummer Night's Dream", "author": "William Shakespeare", "year": 1600, "genres": ["comedy", "play"], "language": "en", "pages": 148, "rating": 3.6, "in_stock": false}
+{"id": "59", "title": "The Count of Monte Cristo", "author": "Alexandre Dumas", "year": 1846, "genres": ["adventure", "historical"], "language": "en", "pages": 1171, "rating": 3.9, "in_stock": true}
+{"id": "60", "title": "Around the World in Eighty Days", "author": "Jules Verne", "year": 1873, "genres": ["adventure"], "language": "en", "pages": 145, "rating": 4.5, "in_stock": true}
