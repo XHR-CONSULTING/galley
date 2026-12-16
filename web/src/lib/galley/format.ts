@@ -107,3 +107,9 @@ export function fixed(v: number, unit: string): string {
 export function cores(v: number): string {
 	return v === 0 ? '0' : v < 0.01 ? v.toFixed(3) : v < 1 ? v.toFixed(2) : v.toFixed(1);
 }
+
+/** Galley's build: v0.5.0 for a release, the commit or "dev" as given otherwise. */
+export function galleyVersion(v: string | undefined): string {
+	if (!v) return '';
+	return /^\d+\.\d+\.\d+/.test(v) ? `Galley v${v}` : `Galley ${v}`;
+}

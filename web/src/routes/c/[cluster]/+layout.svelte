@@ -17,7 +17,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { api, ts } from '#lib/galley/api.js';
 	import { clusters } from '#lib/galley/clusters.svelte.js';
-	import { envStyles } from '#lib/galley/format.js';
+	import { envStyles, galleyVersion } from '#lib/galley/format.js';
 	import { ownerLabel } from '#lib/galley/access.js';
 	import { navGroups, navHref, segmentLabel } from '#lib/galley/nav.js';
 	import { palette } from '#lib/galley/palette.svelte.js';
@@ -34,6 +34,7 @@
 	const base = $derived(`/c/${clusterId}`);
 	const groups = $derived(navGroups(clusterId));
 	const identity = $derived(clusters.session?.identity);
+	const version = $derived(galleyVersion(clusters.session?.version));
 	const role = $derived(current?.role ? (clusters.session?.roles.find((r) => r.id === current.role)?.label ?? current.role) : 'Custom');
 	const initials = $derived(
 		ownerLabel(identity)
@@ -226,12 +227,13 @@
 							</DropdownMenu.RadioGroup>
 							<DropdownMenu.Separator />
 							<DropdownMenu.Item onSelect={logout}><LogOut /> Sign out</DropdownMenu.Item>
-							<DropdownMenu.Separator />
-							<div class="px-2 py-1 text-2xs text-faint">Galley v{clusters.session?.version ?? ''}</div>
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>
 				</Sidebar.MenuItem>
 			</Sidebar.Menu>
+			{#if version}
+				<div class="truncate px-2 text-2xs text-faint group-data-[collapsible=icon]:hidden">{version}</div>
+			{/if}
 		</Sidebar.Footer>
 		<Sidebar.Rail />
 	</Sidebar.Root>
