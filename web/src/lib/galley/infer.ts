@@ -163,7 +163,7 @@ export function forImport(docs: Doc[], fields: Field[] = []): string {
 	return docs
 		.map((d) => {
 			const out: Doc = {};
-			for (const [k, v] of Object.entries(d)) out[k] = k === 'id' ? (v === undefined ? v : String(v)) : convert(v, types.get(k));
+			for (const [k, v] of Object.entries(d)) out[k] = k === 'id' ? (v == null ? undefined : String(v)) : convert(v, types.get(k));
 			return JSON.stringify(out);
 		})
 		.join('\n');
