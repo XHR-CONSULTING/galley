@@ -30,6 +30,7 @@ func TestFromEnv(t *testing.T) {
 		"GALLEY_CLUSTER_PROD_EU_READ_ONLY":            "true",
 		"GALLEY_CLUSTER_PROD_EU_NODES":                "http://ts-0:8108, http://ts-1:8108",
 		"GALLEY_CLUSTER_PROD_EU_SEARCH_PROXY":         "http://search-proxy-metrics:9090/metrics",
+		"GALLEY_CLUSTER_PROD_EU_SEARCH_PROXY_PREFIX":  "edge_",
 		"GALLEY_CLUSTER_PROD_EU_KUBERNETES_NAMESPACE": "typesense",
 		"GALLEY_CLUSTER_LOCAL_DOCKER_SOCKET":          "/var/run/docker.sock",
 		"GALLEY_DATA_DIR":                             "/data",
@@ -62,8 +63,8 @@ func TestFromEnv(t *testing.T) {
 	if got := prod.NodeURLs(); len(got) != 2 || got[1] != "http://ts-1:8108" {
 		t.Errorf("prod nodes: %v", got)
 	}
-	if prod.SearchProxy != "http://search-proxy-metrics:9090/metrics" || local.SearchProxy != "" {
-		t.Errorf("search proxy: %q, %q", prod.SearchProxy, local.SearchProxy)
+	if prod.SearchProxy != "http://search-proxy-metrics:9090/metrics" || local.SearchProxy != "" || prod.SearchProxyPrefix != "edge_" {
+		t.Errorf("search proxy: %q, %q, prefix %q", prod.SearchProxy, local.SearchProxy, prod.SearchProxyPrefix)
 	}
 	if prod.KubernetesNamespace != "typesense" || prod.DockerSocket != "" || local.DockerSocket != "/var/run/docker.sock" {
 		t.Errorf("containers: %+v, %+v", prod, local)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -187,6 +188,26 @@ func TestNoProxyNoProxyStatistics(t *testing.T) {
 	c.sample(context.Background())
 	if res := queryDay(t, c); res.Proxy != nil {
 		t.Errorf("proxy statistics without a proxy: %+v", res.Proxy)
+	}
+}
+
+func TestProxyMetricsPrefix(t *testing.T) {
+	const metrics = `search_proxy_requests_total{code="200",endpoint="products",method="GET"} 5
+edge_requests_total{code="200",endpoint="products",method="GET"} 7
+edge_no_hits_total 2
+edge_unknown_total 9
+`
+	for prefix, want := range map[string]map[string]float64{
+		DefaultProxyPrefix: {"req|products|GET|200": 5},
+		"edge_":            {"req|products|GET|200": 7, "nohits": 2},
+	} {
+		got, err := parseProxyMetrics(strings.NewReader(metrics), prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("prefix %q: got %v, want %v", prefix, got, want)
+		}
 	}
 }
 

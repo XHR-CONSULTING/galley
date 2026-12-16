@@ -164,6 +164,7 @@ Everything is set with environment variables. `<ID>` is the cluster id in upper 
 | `GALLEY_CLUSTER_<ID>_READ_ONLY` | | `false` | `true` refuses every write on this cluster, whatever the key allows |
 | `GALLEY_CLUSTER_<ID>_NODES` | | the URL | URLs of each node of a multi-node cluster, comma-separated (see [Statistics](#statistics)) |
 | `GALLEY_CLUSTER_<ID>_SEARCH_PROXY` | | | `/metrics` URL of the search proxy in front of the cluster, e.g. `http://search-proxy:9090/metrics` (see [Search proxy](#search-proxy)) |
+| `GALLEY_CLUSTER_<ID>_SEARCH_PROXY_PREFIX` | | `search_proxy_` | prefix of the proxy's metric names, see [docs/search-proxy.md](docs/search-proxy.md) |
 | `GALLEY_CLUSTER_<ID>_KUBERNETES_NAMESPACE` | | | namespace of the Typesense pods, to chart each node's container CPU and memory (see [Container CPU and memory](#container-cpu-and-memory)) |
 | `GALLEY_CLUSTER_<ID>_KUBERNETES_CONTAINER` | | `typesense` | name of the Typesense container in those pods |
 | `GALLEY_CLUSTER_<ID>_DOCKER_SOCKET` | | | Docker socket, to chart the containers on a Docker host instead (local development) |
@@ -245,7 +246,7 @@ Galley reads them every 30 seconds, with `/metrics.json`. The CPU is in cores, t
 
 ### Search proxy
 
-When a search proxy sits in front of the cluster, set `GALLEY_CLUSTER_<ID>_SEARCH_PROXY` to its Prometheus `/metrics` URL: the **Search proxy** page then shows its requests by status, its latency (median and 95th percentile) next to Typesense's, its calls to Typesense by result, the searches without hits and the replicas answering.
+When a search proxy sits in front of the cluster, set `GALLEY_CLUSTER_<ID>_SEARCH_PROXY` to its Prometheus `/metrics` URL: the **Search proxy** page then shows its requests by status, its latency (median and 95th percentile) next to Typesense's, its calls to Typesense by result, the searches without hits and the replicas answering. The metrics it reads, and how to name them in your own proxy, are in [docs/search-proxy.md](docs/search-proxy.md).
 
 - Galley reads it with the statistics, every 10 seconds, and keeps what each counter grew by in the same files. The first reading is only a starting point.
 - Every address the host resolves to is read. In Kubernetes, point it to a headless service (`clusterIP: None`) so that each replica is read, not one at random.
