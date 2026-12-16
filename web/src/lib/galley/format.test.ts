@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { axisRange, axisTime, bytes, cores, count, date, envStyles, fixed, nodeName, percent, plural, relative, slug } from './format';
+import { axisRange, axisTime, bytes, cores, count, date, envStyles, fixed, galleyVersion, nodeName, percent, plural, relative, slug } from './format';
 
 // ICU puts narrow no-break spaces in some date formats; compare with plain spaces.
 const spaces = (s: string) => s.replace(/[  ]/g, ' ');
@@ -228,5 +228,23 @@ describe('cores', () => {
 		expect(cores(0.0042)).toBe('0.004');
 		expect(cores(0.256)).toBe('0.26');
 		expect(cores(3.14159)).toBe('3.1');
+	});
+});
+
+describe('galleyVersion', () => {
+	it('prefixes a release with v, whether the build gave it with or without', () => {
+		expect(galleyVersion('0.6.0')).toBe('Galley v0.6.0');
+		expect(galleyVersion('v0.6.0')).toBe('Galley v0.6.0');
+		expect(galleyVersion('v0.7.0-rc.1')).toBe('Galley v0.7.0-rc.1');
+	});
+
+	it('shows a commit or a dev build as given', () => {
+		expect(galleyVersion('dev')).toBe('Galley dev');
+		expect(galleyVersion('a0c9871')).toBe('Galley a0c9871');
+	});
+
+	it('shows nothing without a version', () => {
+		expect(galleyVersion(undefined)).toBe('');
+		expect(galleyVersion('')).toBe('');
 	});
 });
