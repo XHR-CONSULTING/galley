@@ -4,13 +4,16 @@ Every change users will notice, version by version. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
 The first version published on GitHub, under the Apache License 2.0.
 
 ### Added
 
 - `search_proxy_prefix` (`GALLEY_CLUSTER_<ID>_SEARCH_PROXY_PREFIX`) sets the prefix of the search proxy's metric names. It stays `search_proxy_` by default, so nothing changes for existing setups. The metrics Galley reads are now documented in [docs/search-proxy.md](docs/search-proxy.md), for any proxy to provide them.
 - A demo in one command: `docker compose -f examples/demo/compose.yaml up --build` starts Typesense with sample books and Galley in front of it.
-- Images on the GitHub Container Registry, `ghcr.io/xhr-consulting/galley`, for amd64 and arm64, and binaries for Linux, macOS and Windows with each release.
+- A release page on GitHub for every version, with its notes from this changelog.
+- The version shows under the sidebar and on the sign-in page.
 - Documentation in [docs/](docs/), and contribution and security guides.
 
 ### Changed
@@ -91,7 +94,8 @@ The first version: a self-hosted admin UI for Typesense, where everyone signs in
 - Read-only clusters, confirmation by typing the name of what is deleted, an audit line for every write.
 - Configuration by environment variables or a JSON file.
 
-[Unreleased]: https://github.com/XHR-CONSULTING/galley/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/XHR-CONSULTING/galley/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/XHR-CONSULTING/galley/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/XHR-CONSULTING/galley/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/XHR-CONSULTING/galley/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/XHR-CONSULTING/galley/compare/v0.3.0...v0.4.0
