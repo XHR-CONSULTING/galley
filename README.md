@@ -22,7 +22,7 @@ It is built for teams. Nobody shares an admin key, everyone signs in with a key 
 - **No accounts to manage.** A Typesense API key *is* the account. An admin creates one key per person from Galley; that person signs in by pasting it.
 - **Typesense enforces the permissions.** Every request goes out with the signed-in person's own key. A viewer key cannot delete anything, even through a bug in Galley.
 - **The key never reaches the browser's JavaScript.** It lives in an encrypted, `HttpOnly` cookie and only the server uses it.
-- **One small binary.** No database, no Redis, no email. Configured with environment variables, shipped as a 20 MB Docker image.
+- **One small binary.** No database, no Redis, no email. Configured with environment variables, running in a 20 MB Docker image.
 
 ## Try it in one minute
 
@@ -85,7 +85,13 @@ The admin key in the configuration is only used to recognise keys at sign-in, to
 
 ## Install
 
-With Docker, replacing the URL and the admin key with those of your Typesense:
+Build the image of the latest release with Docker, which fetches the sources from GitHub:
+
+```bash
+docker build -t galley:0.6.0 --build-arg VERSION=v0.6.0 https://github.com/XHR-CONSULTING/galley.git#v0.6.0
+```
+
+then run it, with the URL and the admin key of your Typesense:
 
 ```bash
 docker run -d --name galley -p 8120:8120 \
@@ -94,16 +100,16 @@ docker run -d --name galley -p 8120:8120 \
   -e GALLEY_CLUSTER_MAIN_URL=http://typesense.example.com:8108 \
   -e GALLEY_CLUSTER_MAIN_API_KEY='<your Typesense admin key>' \
   -v galley-data:/data \
-  ghcr.io/xhr-consulting/galley:latest
+  galley:0.6.0
 ```
 
 Then open <http://localhost:8120> and sign in with the admin key, once, to create a key for each person. A new session secret is generated each time this command runs, which signs everyone out: for a lasting setup, generate it once and keep it with your secrets.
 
-Docker Compose, Kubernetes, a plain binary and building from source are covered in [Installation](docs/installation.md). Galley needs Typesense **30.2** or later.
+Docker Compose, Kubernetes and running without Docker are covered in [Installation](docs/installation.md). Galley needs Typesense **30.2** or later.
 
 ## Documentation
 
-- [Installation](docs/installation.md): Docker, Compose, Kubernetes, binary, from source
+- [Installation](docs/installation.md): Docker, Compose, Kubernetes, without Docker
 - [Configuration](docs/configuration.md): every setting, optional features, read-only and managed clusters
 - [Access and roles](docs/access.md): the first sign-in, keys for people and applications, roles
 - [Statistics, health and activity](docs/statistics.md): what Galley records, and how to read container metrics
