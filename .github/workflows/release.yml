@@ -78,7 +78,7 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           # The notes are the section of CHANGELOG.md for this version.
-          awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+          awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ || /^\[[^]]*\]: / {on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || { echo "No section for $version in CHANGELOG.md"; exit 1; }
           flags=(--title "Galley $GITHUB_REF_NAME" --notes-file notes.md --verify-tag)
           [[ "$version" == *-* ]] && flags+=(--prerelease)
