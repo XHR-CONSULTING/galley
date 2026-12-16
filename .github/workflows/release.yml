@@ -22,6 +22,8 @@ jobs:
           # The notes are the section of CHANGELOG.md for this version, without the links at the bottom.
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ || /^\[[^]]*\]: / {on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || { echo "No section for $version in CHANGELOG.md"; exit 1; }
+          # Relative links such as docs/search-proxy.md point to the files of that tag.
+          perl -pi -e 's#\]\((?!https?:|\#)([^)]+)\)#](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{GITHUB_REF_NAME}/$1)#g' notes.md
           flags=(--title "Galley $GITHUB_REF_NAME" --notes-file notes.md --verify-tag)
           [[ "$version" == *-* ]] && flags+=(--prerelease)
           gh release create "$GITHUB_REF_NAME" "${flags[@]}"
