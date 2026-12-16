@@ -26,7 +26,7 @@ It covers day-to-day work (searching, reading and fixing documents, tuning relev
 
 ### 3.2 Configuration
 
-See the README for every variable. Per cluster: `URL`, `API_KEY`, and optionally `NAME`, `ENV` (`dev`, `staging`, `prod`), `READ_ONLY` and `NODES`.
+See [configuration.md](configuration.md) for every setting. Per cluster: `URL`, `API_KEY`, and optionally `NAME`, `ENV` (`dev`, `staging`, `prod`), `READ_ONLY` and `NODES`.
 
 The cluster `api_key` is an admin key (`actions: ["*"]`). Galley uses it only to:
 - identify keys (`GET /keys`) and allow the first sign-in (§3.6);
@@ -67,6 +67,7 @@ A role is only a template applied when a key is created. Once the key exists, on
 | Role | For | Actions |
 |---|---|---|
 | **viewer** | people | read everything Galley shows: collections, documents (search, get, export), aliases, synonyms, curations, stopwords, presets, `metrics.json`, `stats.json`, `debug` |
+| **curator** | people | viewer, plus synonyms, curations, stopwords and presets; no document or alias write |
 | **editor** | people | viewer, plus document writes and imports, `aliases:upsert`, synonyms, curations, stopwords |
 | **admin** | people, applications | `*` |
 | **search only** | applications | `documents:search` |
