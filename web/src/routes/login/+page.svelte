@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { api, errorMessage } from '#lib/galley/api.js';
+	import { onMount } from 'svelte';
+	import { api, errorMessage, type Session } from '#lib/galley/api.js';
+	import { galleyVersion } from '#lib/galley/format.js';
 	import { clusters } from '#lib/galley/clusters.svelte.js';
 	import Logo from '#lib/galley/Logo.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -11,6 +13,14 @@
 	let key = $state('');
 	let error = $state('');
 	let busy = $state(false);
+	let version = $state('');
+
+	// /api/session answers without a key: the version is known before signing in.
+	onMount(() => {
+		api<Session>('/api/session')
+			.then((s) => (version = galleyVersion(s.version)))
+			.catch(() => {});
+	});
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
@@ -49,5 +59,8 @@
 			{/if}
 			<Button type="submit" size="lg" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
 		</form>
+		{#if version}
+			<p class="text-center text-2xs text-faint">{version}</p>
+		{/if}
 	</div>
 </div>
