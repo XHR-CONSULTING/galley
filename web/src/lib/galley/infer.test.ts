@@ -358,6 +358,11 @@ describe('forImport', () => {
 		expect(lines(forImport([{ id: undefined, a: 1 }]))).toEqual([{ a: 1 }]);
 	});
 
+	// Otherwise every document with "id": null would get the id "null" and overwrite the previous one.
+	it('leaves out a null id so Typesense generates one', () => {
+		expect(lines(forImport([{ id: null, a: 1 }, { id: null, a: 2 }]))).toEqual([{ a: 1 }, { a: 2 }]);
+	});
+
 	it('converts numbers and booleans to strings in string fields', () => {
 		const fields: Field[] = [{ name: 'zip', type: 'string' }, { name: 'flag', type: 'string' }];
 		expect(lines(forImport([{ zip: 75001, flag: true }, { zip: '01234', flag: 'no' }], fields))).toEqual([
