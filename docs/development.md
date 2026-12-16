@@ -94,6 +94,6 @@ make image VERSION=0.6.0   # with a version, shown in the UI and by -version
    git push origin v0.6.0
    ```
 
-The [release workflow](../.github/workflows/release.yml) then publishes the image `ghcr.io/xhr-consulting/galley:0.6.0` (and `latest`) for amd64 and arm64, and a GitHub release with the binaries and that version's section of the changelog. A tag with a suffix, such as `v0.7.0-rc.1`, makes a pre-release and does not move `latest`.
+The [release workflow](../.github/workflows/release.yml) then creates the GitHub release of that tag, with that version's section of the changelog as its notes. A tag with a suffix, such as `v0.7.0-rc.1`, makes a pre-release. Nothing else is published: images and binaries are built from the tag, see [Installation](installation.md).
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a minor version may change the configuration or the data directory; the changelog then says what to do.
