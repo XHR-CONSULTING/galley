@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, so a vulnerability published since the last commit still fails a run.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27.5"
+  NODE_VERSION: "26"
+
+jobs:
+  go:
+    name: Go (gofmt, vet, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # internal/ui embeds the built UI: a placeholder lets every package compile without building it.
+      - run: mkdir -p internal/ui/dist && touch internal/ui/dist/.placeholder
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -cover ./...
+
+  integration:
+    name: Integration (Typesense ${{ matrix.typesense }})
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - typesense: "30.2"
+            experimental: false
+          # The next release, as an early warning: allowed to fail.
+          - typesense: "31.0.rc30"
+            experimental: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: mkdir -p internal/ui/dist && touch internal/ui/dist/.placeholder
+      - name: Start Typesense
+        run: |
+          docker run -d --name typesense -p 8108:8108 --tmpfs /data \
+            typesense/typesense:${{ matrix.typesense }} --data-dir /data --api-key=ci-admin-key
+          for _ in $(seq 1 60); do curl -fs http://localhost:8108/health && exit 0; sleep 1; done
+          docker logs typesense; exit 1
+      - run: go test -tags integration -count=1 ./internal/...
+        env:
+          TYPESENSE_URL: http://localhost:8108
+          TYPESENSE_API_KEY: ci-admin-key
+
+  web:
+    name: UI (svelte-check, unit tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: End-to-end (demo + Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - name: Start the demo
+        run: |
+          docker compose -f examples/demo/compose.yaml up -d --build
+          for _ in $(seq 1 60); do curl -fs http://127.0.0.1:8120/ >/dev/null && exit 0; sleep 1; done
+          docker compose -f examples/demo/compose.yaml logs; exit 1
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npx playwright test --project=e2e
+        working-directory: e2e
+      - if: failure()
+        run: docker compose -f examples/demo/compose.yaml logs
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+
+  vulnerabilities:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: mkdir -p internal/ui/dist && touch internal/ui/dist/.placeholder
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # The UI is static and bundled at build time: only high and critical advisories fail.
+      - name: npm audit
+        run: npm audit --audit-level=high
+        working-directory: web
