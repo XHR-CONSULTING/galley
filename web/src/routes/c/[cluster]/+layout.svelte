@@ -276,11 +276,12 @@
 				{/if}
 			</div>
 		</header>
-		<main class="flex-1 px-4 py-6 md:px-6">
+		<!-- Sidebar.Inset is already the page's <main>: a second one inside would be a second main landmark. -->
+		<div class="flex-1 px-4 py-6 md:px-6">
 			{#key clusterId}
 				{@render children()}
 			{/key}
-		</main>
+		</div>
 	</Sidebar.Inset>
 </Sidebar.Provider>
 
