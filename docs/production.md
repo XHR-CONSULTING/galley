@@ -7,7 +7,7 @@
 - **Store the session secret and admin keys as secrets**, not in the manifest.
 - **Collect the logs.** Galley logs JSON on stdout: one `audit` line per write (who, which cluster, method, path, status) and one line per sign-in.
 - **Health check:** `GET /api/session` answers 200 without signing in.
-- **Pin the version.** Deploy a fixed image tag such as `ghcr.io/xhr-consulting/galley:0.6.0`, never `latest`, and read the [changelog](../CHANGELOG.md) before upgrading.
+- **Pin the version.** Deploy a fixed image tag such as `ghcr.io/xhr-consulting/galley:0.6.1`, never `latest`, and read the [changelog](../CHANGELOG.md) before upgrading.
 - **Declare what is managed elsewhere.** If a deploy or an indexer rewrites synonyms, curations or presets, list them in `GALLEY_CLUSTER_<ID>_MANAGED` so Galley warns that a change made by hand will not last. See [Managed resources](configuration.md#managed-resources).
 - **Make production read-only** if it is only ever changed by a deploy: `GALLEY_CLUSTER_<ID>_READ_ONLY=true`.
 
