@@ -94,7 +94,7 @@ docker run -d --name galley -p 8120:8120 \
   -e GALLEY_CLUSTER_MAIN_URL=http://typesense.example.com:8108 \
   -e GALLEY_CLUSTER_MAIN_API_KEY='<your Typesense admin key>' \
   -v galley-data:/data \
-  ghcr.io/xhr-consulting/galley:0.6.0
+  ghcr.io/xhr-consulting/galley:0.6.1
 ```
 
 Then open <http://localhost:8120> and sign in with the admin key, once, to create a key for each person. A new session secret is generated each time this command runs, which signs everyone out: for a lasting setup, generate it once and keep it with your secrets.

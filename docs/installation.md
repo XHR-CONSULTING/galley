@@ -26,7 +26,7 @@ docker run -d --name galley -p 8120:8120 \
   -e GALLEY_CLUSTER_MAIN_URL=http://typesense.example.com:8108 \
   -e GALLEY_CLUSTER_MAIN_API_KEY='<your Typesense admin key>' \
   -v galley-data:/data \
-  ghcr.io/xhr-consulting/galley:0.6.0
+  ghcr.io/xhr-consulting/galley:0.6.1
 ```
 
 Open <http://localhost:8120> and sign in with the admin key, then follow [the first sign-in](access.md#the-first-sign-in).
@@ -38,7 +38,7 @@ The image runs as a non-root user, listens on `0.0.0.0:8120`, and keeps its data
 To build the image yourself instead, from a release tag, Docker fetches the sources from GitHub:
 
 ```bash
-docker build -t galley:0.6.0 --build-arg VERSION=v0.6.0 https://github.com/XHR-CONSULTING/galley.git#v0.6.0
+docker build -t galley:0.6.1 --build-arg VERSION=v0.6.1 https://github.com/XHR-CONSULTING/galley.git#v0.6.1
 ```
 
 ## Docker Compose
@@ -46,7 +46,7 @@ docker build -t galley:0.6.0 --build-arg VERSION=v0.6.0 https://github.com/XHR-C
 ```yaml
 services:
   galley:
-    image: ghcr.io/xhr-consulting/galley:0.6.0
+    image: ghcr.io/xhr-consulting/galley:0.6.1
     ports: ["8120:8120"]
     environment:
       GALLEY_SESSION_SECRET: ${GALLEY_SESSION_SECRET}
@@ -106,7 +106,7 @@ spec:
     spec:
       containers:
         - name: galley
-          image: ghcr.io/xhr-consulting/galley:0.6.0
+          image: ghcr.io/xhr-consulting/galley:0.6.1
           ports: [{ containerPort: 8120 }]
           env:
             - { name: GALLEY_CLUSTERS, value: main }
@@ -143,10 +143,10 @@ spec:
 You need Node 22 or later and Go 1.27 or later. Build the UI, then the binary, which embeds it:
 
 ```bash
-git clone --branch v0.6.0 https://github.com/XHR-CONSULTING/galley.git
+git clone --branch v0.6.1 https://github.com/XHR-CONSULTING/galley.git
 cd galley
 (cd web && npm ci && npm run build)
-CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=v0.6.0" -o galley ./cmd/galley
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=v0.6.1" -o galley ./cmd/galley
 ```
 
 and run it:
