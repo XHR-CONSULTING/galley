@@ -4,12 +4,16 @@ Every change users will notice, version by version. The format follows [Keep a C
 
 ## [Unreleased]
 
-## [0.6.1] - 2026-12-22
+## [0.6.2] - 2026-12-22
 
 ### Added
 
-- Each release publishes its image on the GitHub Container Registry, `ghcr.io/xhr-consulting/galley`, for amd64 and arm64, from 0.6.0 on.
-- Images are signed, and come with the list of what they contain (SBOM). Check that an image was built from this repository with `gh attestation verify oci://ghcr.io/xhr-consulting/galley:0.6.1 --repo XHR-CONSULTING/galley`.
+- Each release publishes its image on the GitHub Container Registry, `ghcr.io/xhr-consulting/galley`, for amd64 and arm64, from 0.6.0 on, except 0.6.1.
+- Images are signed, and come with the list of what they contain (SBOM). Check that an image was built from this repository with `gh attestation verify oci://ghcr.io/xhr-consulting/galley:0.6.2 --repo XHR-CONSULTING/galley`.
+
+## [0.6.1] - 2026-12-22
+
+No image was published for this version: use 0.6.2, which is the same Galley.
 
 ## [0.6.0] - 2026-12-16
 
@@ -101,7 +105,8 @@ The first version: a self-hosted admin UI for Typesense, where everyone signs in
 - Read-only clusters, confirmation by typing the name of what is deleted, an audit line for every write.
 - Configuration by environment variables or a JSON file.
 
-[Unreleased]: https://github.com/XHR-CONSULTING/galley/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/XHR-CONSULTING/galley/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/XHR-CONSULTING/galley/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/XHR-CONSULTING/galley/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/XHR-CONSULTING/galley/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/XHR-CONSULTING/galley/compare/v0.4.1...v0.5.0
